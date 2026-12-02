@@ -33,6 +33,7 @@ export const createAiServiceSettingsRequestSchema =
       service_name: true,
       service_type: true,
       supports_audio_input: true,
+      supports_native_web_search: true,
       system_prompt: true,
     })
     .extend({
@@ -52,6 +53,7 @@ export const updateAiServiceSettingsRequestSchema =
       service_name: true,
       service_type: true,
       supports_audio_input: true,
+      supports_native_web_search: true,
       system_prompt: true,
     })
     .extend({

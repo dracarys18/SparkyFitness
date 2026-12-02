@@ -116,6 +116,7 @@ const AIServiceSettings = () => {
       custom_model_name: '',
       chat_tool_profile: 'full',
       supports_audio_input: false,
+      supports_native_web_search: false,
     });
 
   const [editingService, setEditingService] = useState<string | null>(null);
@@ -182,6 +183,7 @@ const AIServiceSettings = () => {
         chat_tool_profile: globalSetting.chat_tool_profile ?? 'full',
         reasoning_effort: globalSetting.reasoning_effort ?? 'medium',
         supports_audio_input: globalSetting.supports_audio_input,
+        supports_native_web_search: globalSetting.supports_native_web_search,
       };
       await addService(overrideData);
       // Success toast is handled by the mutation meta
@@ -289,6 +291,7 @@ const AIServiceSettings = () => {
         custom_model_name: '',
         chat_tool_profile: 'full',
         supports_audio_input: false,
+        supports_native_web_search: false,
       });
 
       setShowAddForm(false);
@@ -541,6 +544,7 @@ const AIServiceSettings = () => {
         showCustomModelInput: false,
         custom_model_name: '',
         supports_audio_input: originalService.supports_audio_input,
+        supports_native_web_search: originalService.supports_native_web_search,
       });
       if (serviceData.api_key === '') delete serviceData.api_key;
       await updateService({ serviceId, serviceData });
@@ -596,6 +600,7 @@ const AIServiceSettings = () => {
       chat_tool_profile: service.chat_tool_profile ?? 'full',
       reasoning_effort: service.reasoning_effort ?? 'medium',
       supports_audio_input: service.supports_audio_input,
+      supports_native_web_search: service.supports_native_web_search,
     });
   };
 

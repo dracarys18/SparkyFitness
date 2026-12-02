@@ -92,6 +92,7 @@ const GlobalAISettings = () => {
       custom_model_name: '',
       chat_tool_profile: 'full',
       supports_audio_input: false,
+      supports_native_web_search: false,
     });
 
   const [editingService, setEditingService] = useState<string | null>(null);
@@ -202,6 +203,7 @@ const GlobalAISettings = () => {
         custom_model_name: '',
         chat_tool_profile: 'full',
         supports_audio_input: false,
+        supports_native_web_search: false,
       });
       setShowAddForm(false);
       // Success toast is handled by the mutation meta
@@ -280,6 +282,7 @@ const GlobalAISettings = () => {
       chat_tool_profile: service.chat_tool_profile ?? 'full',
       reasoning_effort: service.reasoning_effort ?? 'medium',
       supports_audio_input: service.supports_audio_input,
+      supports_native_web_search: service.supports_native_web_search,
     });
   };
 

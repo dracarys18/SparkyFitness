@@ -129,6 +129,7 @@ import {
   type ToolBuildContext,
 } from '../ai/tools/index.js';
 import { CATEGORY_SUMMARIES } from '../ai/tools/metaTools.js';
+import { buildSearchTool } from '../ai/tools/websearch/index.js';
 import {
   getChatToolServerNames,
   getChatToolServerIds,
@@ -1048,13 +1049,10 @@ const RETENTION_24H_MODEL_PREFIXES = [
 function buildFoodResearchTool(
   serviceType: string,
   modelName: string,
-  apiKey?: string | null
+  apiKey?: string | null,
+  nativeSearch?: boolean
 ) {
-  return serviceType === 'openai' && isGpt6Model(modelName)
-    ? createOpenAI({ apiKey: apiKey ?? undefined }).tools.webSearch({
-        searchContextSize: 'high',
-      })
-    : undefined;
+  return buildSearchTool({ serviceType, modelName, apiKey, nativeSearch });
 }
 
 export function buildChatProviderOptions(
@@ -2585,7 +2583,8 @@ async function processChatMessage(
       buildFoodResearchTool(
         aiService.service_type,
         modelName,
-        aiService.api_key
+        aiService.api_key,
+        aiService.supports_native_web_search
       ),
       extractMessageText(
         [...messages].reverse().find((message) => message.role === 'user') ?? {
@@ -3372,7 +3371,8 @@ async function processChatMessageStream(
       buildFoodResearchTool(
         aiService.service_type,
         modelName,
-        aiService.api_key
+        aiService.api_key,
+        aiService.supports_native_web_search
       ),
       extractMessageText(
         [...messages].reverse().find((message) => message.role === 'user') ?? {

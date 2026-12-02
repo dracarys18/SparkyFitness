@@ -166,6 +166,7 @@ export const ServiceForm = ({
                 // their local system performance, and are guided by warnings.
                 chat_tool_profile: 'full',
                 supports_audio_input: false,
+                supports_native_web_search: false,
               })
             }
           >
@@ -465,6 +466,24 @@ export const ServiceForm = ({
           {t(`${translationPrefix}.audioInputProviderUnsupported`)}
         </p>
       )}
+
+      <div className="space-y-1">
+        <div className="flex items-center space-x-2">
+          <Switch
+            id="supports_native_web_search"
+            checked={formData.supports_native_web_search ?? false}
+            onCheckedChange={(checked) =>
+              onFormDataChange({ supports_native_web_search: checked })
+            }
+          />
+          <Label htmlFor="supports_native_web_search">
+            {t(`${translationPrefix}.supportsNativeWebSearch`)}
+          </Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t(`${translationPrefix}.supportsNativeWebSearchDescription`)}
+        </p>
+      </div>
 
       <div>
         <Label htmlFor="system_prompt">

@@ -73,6 +73,10 @@ export const UserServiceListItem = ({
         editData.chat_tool_profile ?? service.chat_tool_profile ?? 'full',
       supports_audio_input:
         editData.supports_audio_input ?? service.supports_audio_input ?? false,
+      supports_native_web_search:
+        editData.supports_native_web_search ??
+        service.supports_native_web_search ??
+        false,
     };
 
     return (
