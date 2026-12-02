@@ -1,5 +1,9 @@
 import { fetchJson } from '../http.js';
-import type { WebSearchBackend, WebSearchResult } from '../index.js';
+import type {
+  SearchBackend,
+  WebSearchOptions,
+  WebSearchResult,
+} from '../index.js';
 
 interface SearxngResponse {
   results?: Array<{
@@ -10,33 +14,38 @@ interface SearxngResponse {
   }>;
 }
 
-export function searxngBackend(baseUrl: string): WebSearchBackend {
-  const base = baseUrl.replace(/\/+$/, '');
+export class SearxngBackend implements SearchBackend {
+  readonly name = 'searxng';
+  private readonly base: string;
 
-  return {
-    name: 'searxng',
-    async search(query, { count, signal }) {
-      const url = `${base}/search?format=json&safesearch=1&q=${encodeURIComponent(query)}`;
+  constructor(baseUrl: string) {
+    this.base = baseUrl.replace(/\/+$/, '');
+  }
 
-      const payload = await fetchJson<SearxngResponse>(url, 'searxng', {
-        headers: { 'User-Agent': 'SparkyFitness/1.0' },
-        signal,
-      });
+  async search(
+    query: string,
+    { count, signal }: WebSearchOptions
+  ): Promise<WebSearchResult[]> {
+    const url = `${this.base}/search?format=json&safesearch=1&q=${encodeURIComponent(query)}`;
 
-      return (payload.results ?? [])
-        .slice(0, count)
-        .flatMap((result): WebSearchResult[] =>
-          result.url
-            ? [
-                {
-                  title: result.title ?? '',
-                  url: result.url,
-                  content: result.content,
-                  publishedDate: result.publishedDate ?? null,
-                },
-              ]
-            : []
-        );
-    },
-  };
+    const payload = await fetchJson<SearxngResponse>(url, 'searxng', {
+      headers: { 'User-Agent': 'SparkyFitness/1.0' },
+      signal,
+    });
+
+    return (payload.results ?? [])
+      .slice(0, count)
+      .flatMap((result): WebSearchResult[] =>
+        result.url
+          ? [
+              {
+                title: result.title ?? '',
+                url: result.url,
+                content: result.content,
+                publishedDate: result.publishedDate ?? null,
+              },
+            ]
+          : []
+      );
+  }
 }

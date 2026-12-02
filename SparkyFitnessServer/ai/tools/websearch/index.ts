@@ -2,9 +2,9 @@ import { tool, type Tool } from 'ai';
 import { z } from 'zod';
 import { log } from '../../../config/logging.js';
 import { formatZodError } from '../errors.js';
-import { searxngBackend } from './backend/searxng.js';
-import { braveBackend } from './backend/brave.js';
-import { tavilyBackend } from './backend/tavily.js';
+import { SearxngBackend } from './backend/searxng.js';
+import { BraveBackend } from './backend/brave.js';
+import { TavilyBackend } from './backend/tavily.js';
 import {
   NATIVE_SEARCH_CAPABILITIES,
   type SearchCapabilityContext,
@@ -22,7 +22,7 @@ export interface WebSearchOptions {
   signal?: AbortSignal;
 }
 
-export interface WebSearchBackend {
+export interface SearchBackend {
   readonly name: string;
   search(query: string, options: WebSearchOptions): Promise<WebSearchResult[]>;
 }
@@ -33,22 +33,24 @@ export const DEFAULTS = {
   maxSnippet: 320,
 };
 
-type BackendFactory = () => WebSearchBackend | null;
+type BackendFactory = () => SearchBackend | null;
 
 export const BACKENDS: Record<string, BackendFactory> = {
   searxng: () =>
-    process.env.SEARXNG_URL ? searxngBackend(process.env.SEARXNG_URL) : null,
+    process.env.SEARXNG_URL
+      ? new SearxngBackend(process.env.SEARXNG_URL)
+      : null,
   brave: () =>
     process.env.BRAVE_SEARCH_API_KEY
-      ? braveBackend(process.env.BRAVE_SEARCH_API_KEY)
+      ? new BraveBackend(process.env.BRAVE_SEARCH_API_KEY)
       : null,
   tavily: () =>
     process.env.TAVILY_API_KEY
-      ? tavilyBackend(process.env.TAVILY_API_KEY)
+      ? new TavilyBackend(process.env.TAVILY_API_KEY)
       : null,
 };
 
-export const webSearchBackend: WebSearchBackend | null =
+export const webSearchBackend: SearchBackend | null =
   BACKENDS[process.env.WEB_SEARCH_PROVIDER?.trim().toLowerCase() ?? '']?.() ??
   Object.values(BACKENDS)
     .map((factory) => factory())
@@ -88,7 +90,7 @@ const WebSearchSchema = z.object({
     .describe(`How many results to return. Defaults to ${DEFAULTS.count}.`),
 });
 
-export function buildWebSearchTool(backend: WebSearchBackend) {
+export function buildWebSearchTool(backend: SearchBackend) {
   return tool({
     description:
       `Search the web with ${backend.name} and return the top results with their title, url and highlights. ` +

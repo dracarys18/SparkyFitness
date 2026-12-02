@@ -115,6 +115,7 @@ const AIServiceSettings = () => {
       showCustomModelInput: false,
       custom_model_name: '',
       chat_tool_profile: 'full',
+      reasoning_effort: 'medium',
       supports_audio_input: false,
       supports_native_web_search: false,
     });
@@ -290,6 +291,7 @@ const AIServiceSettings = () => {
         showCustomModelInput: false,
         custom_model_name: '',
         chat_tool_profile: 'full',
+        reasoning_effort: 'medium',
         supports_audio_input: false,
         supports_native_web_search: false,
       });
