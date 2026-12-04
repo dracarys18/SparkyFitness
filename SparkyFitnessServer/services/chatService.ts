@@ -1016,8 +1016,23 @@ export function getSystemPrompt(
 
   // Replace placeholders dynamically
   return content
-    .replace(/\${today}/g, todayInZone(chatTz))
+    .replace(/\${today}/g, todayLabel(chatTz))
     .replace(/\${customCategories}/g, customCategoriesList);
+}
+
+// A bare ISO day ("2026-12-04") loses to the model's training prior when the
+// user asks what today is, so spell the weekday and month out and name the zone.
+export function todayLabel(tz: string): string {
+  const day = todayInZone(tz);
+  const date = new Date(`${day}T12:00:00Z`);
+  const label = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+  return `${label} (${tz})`;
 }
 
 // OpenAI's 24h extended retention is supported on gpt-5.1 through gpt-5.5 only.
