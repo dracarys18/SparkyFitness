@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from 'node:dns';
-import type { LookupAddress, LookupOptions } from 'node:dns';
+import type { LookupAddress } from 'node:dns';
+import type { LookupFunction } from 'node:net';
 import { Agent, request } from 'undici';
 import { DEFAULTS } from './config.js';
 
@@ -30,15 +31,7 @@ export function isPrivateAddress(address: string): boolean {
   return PRIVATE_V4.some((pattern) => pattern.test(value));
 }
 
-function guardedLookup(
-  hostname: string,
-  options: LookupOptions,
-  callback: (
-    error: NodeJS.ErrnoException | null,
-    address: string,
-    family: number
-  ) => void
-): void {
+const guardedLookup: LookupFunction = (hostname, options, callback) => {
   dnsLookup(
     hostname,
     { ...options, all: true },
@@ -55,10 +48,14 @@ function guardedLookup(
         callback(new Error(`${hostname} resolves to a private address`), '', 0);
         return;
       }
+      if (options.all) {
+        callback(null, addresses);
+        return;
+      }
       callback(null, addresses[0].address, addresses[0].family);
     }
   );
-}
+};
 
 const agent = new Agent({ connect: { lookup: guardedLookup } });
 
