@@ -30,6 +30,8 @@ export const CHAT_APPROVAL_EXEMPT_TOOLS = new Set([
   'sparky_daily_checkin_wizard', // Returns a fixed question; persists nothing and makes no requests.
 ]);
 
+const WEB_TOOLS = new Set(['web_search', 'web_fetch']);
+
 export const DESTRUCTIVE_ACTIONS: Readonly<Record<string, readonly string[]>> =
   {
     sparky_manage_allergens: ['remove_allergen'],
@@ -224,7 +226,7 @@ export function createChatApprovalGate(messages: readonly ApprovalMessage[]) {
     },
     restrictActiveTools: (names: readonly string[]) =>
       outsideResultSeen(messages, steps)
-        ? names.filter((name) => name !== 'web_search')
+        ? names.filter((name) => !WEB_TOOLS.has(name))
         : [...names],
   };
 }

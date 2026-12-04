@@ -10,6 +10,7 @@ interface TavilyResponse {
     title?: string;
     url?: string;
     content?: string;
+    raw_content?: string | null;
     published_date?: string | null;
   }>;
 }
@@ -34,6 +35,7 @@ export class TavilyBackend implements SearchBackend {
           query,
           max_results: count,
           search_depth: 'basic',
+          include_raw_content: 'markdown',
         }),
         signal,
       }
@@ -47,7 +49,7 @@ export class TavilyBackend implements SearchBackend {
               {
                 title: result.title ?? '',
                 url: result.url,
-                content: result.content,
+                content: result.raw_content || result.content,
                 publishedDate: result.published_date ?? null,
               },
             ]

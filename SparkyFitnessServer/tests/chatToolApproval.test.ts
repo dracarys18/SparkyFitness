@@ -262,20 +262,17 @@ it('always cards deletes, preserves ordinary writes, and denies unknown tools', 
     'user-approval'
   );
 });
-it('removes hosted web search after outside results and resets on a new turn', () => {
+it('removes hosted web tools after outside results and resets on a new turn', () => {
+  const names = ['web_search', 'web_fetch', 'sparky_manage_food'];
   const gate = createChatApprovalGate([]);
-  expect(
-    gate.restrictActiveTools(['web_search', 'sparky_manage_food'])
-  ).toEqual(['web_search', 'sparky_manage_food']);
+  expect(gate.restrictActiveTools(names)).toEqual(names);
   gate.prepareStep({ steps: [{ toolResults: [{ toolName: 'mcp_notes' }] }] });
-  expect(
-    gate.restrictActiveTools(['web_search', 'sparky_manage_food'])
-  ).toEqual(['sparky_manage_food']);
+  expect(gate.restrictActiveTools(names)).toEqual(['sparky_manage_food']);
   expect(
     createChatApprovalGate([
       { role: 'user', content: 'New reply' },
-    ]).restrictActiveTools(['web_search'])
-  ).toEqual(['web_search']);
+    ]).restrictActiveTools(names)
+  ).toEqual(names);
 });
 
 it.each([

@@ -110,7 +110,6 @@ import type {
   LanguageModelUsage,
   UIMessageChunk,
   UIMessage,
-  Tool,
 } from 'ai';
 import {
   createChatApprovalGate,
@@ -129,7 +128,7 @@ import {
   type ToolBuildContext,
 } from '../ai/tools/index.js';
 import { CATEGORY_SUMMARIES } from '../ai/tools/metaTools.js';
-import { buildSearchTool } from '../ai/tools/websearch/index.js';
+import { buildWebTools, type WebToolset } from '../ai/tools/websearch/index.js';
 import {
   getChatToolServerNames,
   getChatToolServerIds,
@@ -691,7 +690,7 @@ async function prepareChatContext(
   serviceSystemPrompt?: string | null,
   latestImageDataUrl?: string | null,
   serviceConfigId?: string | null,
-  foodResearchTool?: Tool,
+  webTools?: WebToolset,
   latestUserText?: string,
   // Auto mode only: tools held back from this turn's base selection (see
   // ON_DEMAND_TOOLS). Escalating their category still brings them in.
@@ -780,7 +779,7 @@ async function prepareChatContext(
     foodPhotoEstimateSink,
     latestImageDataUrl,
     serviceConfigId,
-    foodResearchTool,
+    webTools,
     latestUserText,
     outsideTools,
   };
@@ -1046,13 +1045,13 @@ const RETENTION_24H_MODEL_PREFIXES = [
 // which older compatible gateways may not recognize as system instructions.
 // Anthropic gets top-level automatic caching (see buildChatSystem); Gemini
 // auto-caches.
-function buildFoodResearchTool(
+function buildFoodResearchTools(
   serviceType: string,
   modelName: string,
   apiKey?: string | null,
   nativeSearch?: boolean
-) {
-  return buildSearchTool({ serviceType, modelName, apiKey, nativeSearch });
+): WebToolset {
+  return buildWebTools({ serviceType, modelName, apiKey, nativeSearch });
 }
 
 export function buildChatProviderOptions(
@@ -2580,7 +2579,7 @@ async function processChatMessage(
         .join('\n\n'),
       latestImageDataUrl,
       aiService.id,
-      buildFoodResearchTool(
+      buildFoodResearchTools(
         aiService.service_type,
         modelName,
         aiService.api_key,
@@ -3368,7 +3367,7 @@ async function processChatMessageStream(
         .join('\n\n'),
       latestImageDataUrl,
       aiService.id,
-      buildFoodResearchTool(
+      buildFoodResearchTools(
         aiService.service_type,
         modelName,
         aiService.api_key,

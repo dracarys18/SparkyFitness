@@ -45,6 +45,7 @@ import type { FoodPhotoEstimateSink } from './foodPhotoEstimateSink.js';
 import { buildWizardTools } from './wizardTools.js';
 import { buildWorkoutPlanTools } from './workoutPlanTools.js';
 import { buildRunProgramTools } from './runProgramTools.js';
+import type { WebToolset } from './websearch/index.js';
 
 /**
  * Tool surfaces the chatbot can expose:
@@ -91,8 +92,8 @@ export interface ToolBuildContext {
   latestImageDataUrl?: string | null;
   /** The active AI service config ID from the current chat session, if known. */
   serviceConfigId?: string | null;
-  /** Provider-executed web research, offered within the food category only. */
-  foodResearchTool?: Tool;
+  /** Web research tools, offered within the food category only. */
+  webTools?: WebToolset;
   /**
    * This turn's tools from the outside MCP servers an admin added (see
    * mcpServerTools.ts). Only buildChatToolSurface reads them: they belong to
@@ -112,8 +113,7 @@ const CATEGORY_BUILDERS: Record<
     (u, tz) => buildRunProgramTools(u, tz),
   ],
   food: [
-    (_u, _tz, ctx): ToolMap =>
-      ctx?.foodResearchTool ? { web_search: ctx.foodResearchTool } : {},
+    (_u, _tz, ctx): ToolMap => ({ ...ctx?.webTools }),
     (u, tz) => buildFoodTools(u, tz),
     (u, tz) => buildDayStatusTools(u, tz),
     (u, _tz, ctx) => buildFoodAssistantTools(u, ctx),
