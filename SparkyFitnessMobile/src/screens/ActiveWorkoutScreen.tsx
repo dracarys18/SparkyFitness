@@ -36,6 +36,7 @@ import {
   StickySetInputAccessoryBar,
   useDeactivateOnKeyboardDismiss,
   type SetAccessoryAction,
+  type ActivateSetOptions,
   type SetInputField,
 } from '../components/SetRowChrome';
 import { MetricColumnMenu } from '../components/WorkoutMenus';
@@ -81,6 +82,7 @@ import Button from '../components/ui/Button';
 import { useActiveWorkoutAutosave } from '../hooks/useActiveWorkoutAutosave';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
+import { usePlateInventory } from '../hooks/usePlateInventory';
 import { usePreferences } from '../hooks/usePreferences';
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { getActiveServerConfig } from '../services/storage';
@@ -243,6 +245,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     setFocusedSetKeyState(key);
   }, []);
   const [focusedField, setFocusedField] = useState<SetInputField>('weight');
+  // The inputs the focused editor shows, in order, when it reports them (a
+  // superset page's has no RPE): Next walks them and never offers a field
+  // the editor cannot focus.
+  const [focusedFields, setFocusedFields] = useState<
+    readonly SetInputField[] | null
+  >(null);
 
   // While a set is being edited the autosave holds the server's replies back
   // from the keyboard (see useActiveWorkoutAutosave).
@@ -342,6 +350,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const warmupDumbbellRounding = useAppPreferencesStore(
     (s) => s.warmupDumbbellRounding
   );
+  // The bar a barbell exercise's warm-ups never go under.
+  const { inventory: plateInventory } = usePlateInventory(weightUnit);
   const canAddWarmups = useCallback(
     (entryId: string): boolean => {
       if (!warmupCalculatorEnabled) return false;
@@ -367,7 +377,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           resolveWarmupOptions(
             { warmupMethod, warmupPlateRounding, warmupDumbbellRounding },
             weightUnit,
-            ex?.exercise_snapshot?.equipment
+            ex?.exercise_snapshot?.equipment,
+            plateInventory
           )
         ).length > 0
       );
@@ -381,6 +392,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       warmupMethod,
       warmupPlateRounding,
       warmupDumbbellRounding,
+      plateInventory,
     ]
   );
   const handleAddWarmups = useCallback(
@@ -397,11 +409,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           resolveWarmupOptions(
             useAppPreferencesStore.getState(),
             weightUnit,
-            ex?.exercise_snapshot?.equipment
+            ex?.exercise_snapshot?.equipment,
+            plateInventory
           )
         );
     },
-    [warmupWeightKg, weightUnit, session]
+    [warmupWeightKg, weightUnit, session, plateInventory]
   );
 
   const handleReorderMove = useCallback((from: number, to: number) => {
@@ -545,8 +558,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
 
   const handleActivateSet = useCallback(
-    (setKey: string, field: Exclude<SetInputField, 'rpe'>) => {
+    (
+      setKey: string,
+      field: Exclude<SetInputField, 'rpe'>,
+      options?: ActivateSetOptions
+    ) => {
       setFocusedField(field);
+      setFocusedFields(options?.fields ?? null);
       setFocusedSetKey(setKey);
     },
     [setFocusedSetKey]
@@ -554,6 +572,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const handleActivateRpe = useCallback(
     (setKey: string) => {
       setFocusedField('rpe');
+      setFocusedFields(null);
       setFocusedSetKey(setKey);
     },
     [setFocusedSetKey]
@@ -691,7 +710,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     const focusedIsDurationDistance =
       resolveSnapshotModality(focusedExercise?.exercise_snapshot) ===
       'duration_distance';
-    const nextField = focusedEntryIsCardioForm
+    const computedNextField = focusedEntryIsCardioForm
       ? focusedField === 'duration'
         ? ('distance' as const)
         : null
@@ -705,6 +724,15 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
               metricColumn === 'rpe'
             ? ('rpe' as const)
             : null;
+    // An editor that reports its inputs walks them in its own order (a
+    // weighted hold: weight -> seconds); otherwise the modality's walk.
+    const reportedIndex = focusedFields?.indexOf(focusedField) ?? -1;
+    const nextField =
+      focusedFields == null
+        ? computedNextField
+        : reportedIndex >= 0
+          ? (focusedFields[reportedIndex + 1] ?? null)
+          : null;
     const focusedSetCompleted = completedSetIds[focusedSetId] != null;
     const showCalculator =
       focusedField === 'weight' &&
@@ -768,6 +796,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   }, [
     focusedSetKey,
     focusedField,
+    focusedFields,
     session,
     setRenderKeys,
     completedSetIds,
@@ -1269,7 +1298,14 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // Tiles centre on the status glyphs (measured ~48 pt in from the edge), so
   // the rail is twice that wide; a ringed tile is 52 pt and fits with room.
   const RAIL_WIDTH = 96;
+  // The rail reaches past the strip into the log by this much; keep a gap.
+  const railOverlap = Math.max(0, RAIL_WIDTH - stripWidth) + 8;
   const stripOnRight = insets.right >= insets.left;
+  const railContentStyle = {
+    ...(stripOnRight
+      ? { marginRight: railOverlap }
+      : { marginLeft: railOverlap }),
+  };
   // The closed outer display (~466 pt wide) parks the clock and Wi-Fi cluster
   // lower than the inner display does (dots end ~150 pt down vs ~98 pt), so the
   // strip buttons start lower there to keep the same gap under it.
@@ -1300,6 +1336,14 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // bar, so mount them there on their own.
   // The first measurement replaces the fixed guess used until it arrives; that
   // is settling in, not movement, so it snaps like a change of window size.
+  const stripList =
+    focusBar.onOpenList != null
+      ? {
+          position: focusBar.position,
+          total: focusBar.total,
+          onPress: focusBar.onOpenList,
+        }
+      : undefined;
   const stripLayoutKey = `${windowWidth}x${windowHeight}:${stripBottom != null}`;
   const stripButtonsOnly = (
     <AnimatedStripBox
@@ -1316,9 +1360,39 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       <ActiveWorkoutStripButtons
         onBack={safeGoBack}
         onMenu={() => openMenuRef.current?.()}
+        list={stripList}
       />
     </AnimatedStripBox>
   );
+  // The back and menu buttons with the exercise strip below them, in one column
+  // hung from the strip's bottom edge. The strip scrolls, so a lengthened
+  // status cluster just shortens the visible list.
+  const renderRailInStrip = (strip: React.ReactNode) => (
+    <AnimatedStripBox
+      pointerEvents="box-none"
+      top={stripButtonsTop}
+      layoutKey={stripLayoutKey}
+      style={{
+        position: 'absolute',
+        bottom: 0,
+        alignItems: 'center',
+        width: RAIL_WIDTH,
+        ...(stripOnRight ? { right: -stripWidth } : { left: -stripWidth }),
+      }}
+    >
+      <ActiveWorkoutStripButtons
+        onBack={safeGoBack}
+        onMenu={() => openMenuRef.current?.()}
+        list={stripList}
+      />
+      <View style={{ flex: 1, minHeight: 0, width: '100%', marginTop: 16 }}>
+        {strip}
+      </View>
+    </AnimatedStripBox>
+  );
+  const focusRail = railBeside
+    ? { render: renderRailInStrip, contentStyle: railContentStyle }
+    : undefined;
   return (
     <View
       className="flex-1 bg-background"
@@ -1372,6 +1446,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             distanceUnit={distanceUnit}
             getImageSource={getImageSource}
             scrollContentStyle={scrollContentStyle}
+            rail={focusRail}
             keyboardBottomOffset={keyboardBottomOffset}
             onSwap={handleSwapExercise}
             onPressOverflow={handlePressOverflow}
@@ -1412,9 +1487,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           <FocusRestCard
             nextText={focusRestNextText}
             onHeightChange={setFocusRestHeight}
+            insetStyle={railBeside ? railContentStyle : undefined}
           />
         )}
-        {railBeside && stripButtonsOnly}
+        {/* With no exercise on show the focus view renders nothing, so the
+            buttons mount here on their own. */}
+        {railBeside && session.exercises.length === 0 && stripButtonsOnly}
       </View>
 
       {restBarVisible && <LiveActiveWorkoutRestBar />}

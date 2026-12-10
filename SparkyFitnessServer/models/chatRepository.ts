@@ -41,8 +41,9 @@ async function upsertAiServiceSetting(
           reasoning_effort = COALESCE($11, reasoning_effort),
           supports_audio_input = COALESCE($12, supports_audio_input),
           supports_native_web_search = COALESCE($13, supports_native_web_search),
+          request_timeout_seconds = CASE WHEN $14::boolean THEN $15 ELSE request_timeout_seconds END,
           updated_at = now()
-        WHERE id = $14 RETURNING *`,
+        WHERE id = $16 RETURNING *`,
         [
           settingData.service_name,
           settingData.service_type,
@@ -57,6 +58,8 @@ async function upsertAiServiceSetting(
           settingData.reasoning_effort ?? null,
           settingData.supports_audio_input,
           settingData.supports_native_web_search,
+          settingData.request_timeout_seconds !== undefined,
+          settingData.request_timeout_seconds ?? null,
           settingData.id,
         ]
       );
@@ -68,8 +71,8 @@ async function upsertAiServiceSetting(
           user_id, service_name, service_type, custom_url, system_prompt,
           is_active, model_name, encrypted_api_key, api_key_iv, api_key_tag,
           chat_tool_profile, reasoning_effort, supports_audio_input,
-          supports_native_web_search, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), now()) RETURNING *`,
+          supports_native_web_search, request_timeout_seconds, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), now()) RETURNING *`,
         [
           settingData.user_id,
           settingData.service_name,
@@ -85,6 +88,7 @@ async function upsertAiServiceSetting(
           settingData.reasoning_effort ?? 'medium',
           settingData.supports_audio_input ?? false,
           settingData.supports_native_web_search ?? false,
+          settingData.request_timeout_seconds ?? null,
         ]
       );
       return result.rows[0];
@@ -145,6 +149,7 @@ async function getDecryptedAiServiceSettingById(
       | 'custom_url'
       | 'model_name'
       | 'reasoning_effort'
+      | 'request_timeout_seconds'
       | 'is_public'
     > & { api_key: string | null })
   | null
@@ -180,6 +185,7 @@ async function getDecryptedAiServiceSettingById(
       custom_url: setting.custom_url,
       model_name: setting.model_name,
       reasoning_effort: setting.reasoning_effort ?? 'medium',
+      request_timeout_seconds: setting.request_timeout_seconds ?? null,
       is_public: setting.is_public,
     };
   } finally {
@@ -220,12 +226,12 @@ async function getAiServiceSettingsByUserId(accountUserId: string) {
   try {
     // Get user-specific settings
     const userResult = await client.query(
-      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search FROM ai_service_settings WHERE is_public = FALSE AND user_id = $1 ORDER BY created_at DESC',
+      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search, request_timeout_seconds FROM ai_service_settings WHERE is_public = FALSE AND user_id = $1 ORDER BY created_at DESC',
       [userId]
     );
     // Get global settings (admin-created, all authenticated users can read)
     const globalResult = await client.query(
-      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search FROM ai_service_settings WHERE is_public = TRUE ORDER BY created_at DESC',
+      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search, request_timeout_seconds FROM ai_service_settings WHERE is_public = TRUE ORDER BY created_at DESC',
       []
     );
     // Combine results: user settings first, then global settings
@@ -254,7 +260,7 @@ async function getActiveAiServiceSetting(accountUserId: string) {
     if (prefResult.rows.length > 0 && prefResult.rows[0].active_ai_service_id) {
       const activeId = prefResult.rows[0].active_ai_service_id;
       const settingResult = await client.query(
-        `SELECT ai.id, ai.service_name, ai.service_type, ai.custom_url, ai.is_active, ai.model_name, ai.is_public, ai.system_prompt, ai.user_id, ai.chat_tool_profile, ai.reasoning_effort, ai.supports_audio_input, ai.supports_native_web_search, u.name as creator_name
+        `SELECT ai.id, ai.service_name, ai.service_type, ai.custom_url, ai.is_active, ai.model_name, ai.is_public, ai.system_prompt, ai.user_id, ai.chat_tool_profile, ai.reasoning_effort, ai.supports_audio_input, ai.supports_native_web_search, ai.request_timeout_seconds, u.name as creator_name
          FROM ai_service_settings ai
          LEFT JOIN public."user" u ON ai.user_id = u.id
          WHERE ai.id = $1 AND ai.is_active = TRUE`,
@@ -273,7 +279,7 @@ async function getActiveAiServiceSetting(accountUserId: string) {
 
     // Priority 1: User-specific active setting
     const userResult = await client.query(
-      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search FROM ai_service_settings WHERE is_active = TRUE AND is_public = FALSE AND user_id = $1 ORDER BY created_at DESC LIMIT 1',
+      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search, request_timeout_seconds FROM ai_service_settings WHERE is_active = TRUE AND is_public = FALSE AND user_id = $1 ORDER BY created_at DESC LIMIT 1',
       [userId]
     );
     if (userResult.rows.length > 0) {
@@ -286,7 +292,7 @@ async function getActiveAiServiceSetting(accountUserId: string) {
     }
     // Priority 2: Database global active setting
     const globalResult = await client.query(
-      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search FROM ai_service_settings WHERE is_active = TRUE AND is_public = TRUE ORDER BY created_at DESC LIMIT 1',
+      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search, request_timeout_seconds FROM ai_service_settings WHERE is_active = TRUE AND is_public = TRUE ORDER BY created_at DESC LIMIT 1',
       []
     );
     if (globalResult.rows.length > 0) {
@@ -325,7 +331,7 @@ async function getActiveVisionAiServiceSetting(accountUserId: string) {
     if (prefs && prefs.active_vision_ai_service_id) {
       const visionId = prefs.active_vision_ai_service_id;
       const settingResult = await client.query(
-        `SELECT ai.id, ai.service_name, ai.service_type, ai.custom_url, ai.is_active, ai.model_name, ai.is_public, ai.system_prompt, ai.user_id, ai.chat_tool_profile, ai.reasoning_effort, ai.supports_audio_input, ai.supports_native_web_search, u.name as creator_name
+        `SELECT ai.id, ai.service_name, ai.service_type, ai.custom_url, ai.is_active, ai.model_name, ai.is_public, ai.system_prompt, ai.user_id, ai.chat_tool_profile, ai.reasoning_effort, ai.supports_audio_input, ai.supports_native_web_search, ai.request_timeout_seconds, u.name as creator_name
          FROM ai_service_settings ai
          LEFT JOIN public."user" u ON ai.user_id = u.id
          WHERE ai.id = $1 AND ai.is_active = TRUE`,
@@ -943,8 +949,9 @@ async function upsertGlobalAiServiceSetting(
           reasoning_effort = COALESCE($11, reasoning_effort),
           supports_audio_input = COALESCE($12, supports_audio_input),
           supports_native_web_search = COALESCE($13, supports_native_web_search),
+          request_timeout_seconds = CASE WHEN $14::boolean THEN $15 ELSE request_timeout_seconds END,
           updated_at = now()
-        WHERE id = $14 AND is_public = TRUE RETURNING *`,
+        WHERE id = $16 AND is_public = TRUE RETURNING *`,
         [
           settingData.service_name,
           settingData.service_type,
@@ -959,6 +966,8 @@ async function upsertGlobalAiServiceSetting(
           settingData.reasoning_effort ?? null,
           settingData.supports_audio_input,
           settingData.supports_native_web_search,
+          settingData.request_timeout_seconds !== undefined,
+          settingData.request_timeout_seconds ?? null,
           settingData.id,
         ]
       );
@@ -970,8 +979,8 @@ async function upsertGlobalAiServiceSetting(
           user_id, is_public, service_name, service_type, custom_url, system_prompt,
           is_active, model_name, encrypted_api_key, api_key_iv, api_key_tag,
           chat_tool_profile, reasoning_effort, supports_audio_input,
-          supports_native_web_search, created_at, updated_at
-        ) VALUES (NULL, TRUE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now(), now()) RETURNING *`,
+          supports_native_web_search, request_timeout_seconds, created_at, updated_at
+        ) VALUES (NULL, TRUE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), now()) RETURNING *`,
         [
           settingData.service_name,
           settingData.service_type,
@@ -986,6 +995,7 @@ async function upsertGlobalAiServiceSetting(
           settingData.reasoning_effort ?? 'medium',
           settingData.supports_audio_input ?? false,
           settingData.supports_native_web_search ?? false,
+          settingData.request_timeout_seconds ?? null,
         ]
       );
       return result.rows[0];
@@ -998,7 +1008,7 @@ async function getGlobalAiServiceSettings() {
   const client = await getSystemClient(); // Use system client for global operations
   try {
     const result = await client.query(
-      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, created_at, updated_at, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search FROM ai_service_settings WHERE is_public = TRUE ORDER BY created_at DESC',
+      'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, created_at, updated_at, chat_tool_profile, reasoning_effort, supports_audio_input, supports_native_web_search, request_timeout_seconds FROM ai_service_settings WHERE is_public = TRUE ORDER BY created_at DESC',
       []
     );
     return result.rows;

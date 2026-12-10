@@ -51,6 +51,8 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'list_diary',
     'get_nutritional_summary',
     'get_water_history',
+    'list_frequent_foods',
+    'find_duplicate_foods',
   ],
   sparky_list_foods: 'read',
   sparky_get_food_details: 'read',
@@ -95,6 +97,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'energy_curve',
     'chronotype',
     'data_sufficiency',
+    'daily_scores',
   ],
   sparky_manage_symptoms: [
     'list_definitions',

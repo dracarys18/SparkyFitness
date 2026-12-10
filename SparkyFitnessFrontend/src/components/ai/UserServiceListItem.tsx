@@ -79,6 +79,10 @@ export const UserServiceListItem = ({
         editData.supports_native_web_search ??
         service.supports_native_web_search ??
         false,
+      request_timeout_seconds:
+        editData.request_timeout_seconds !== undefined
+          ? editData.request_timeout_seconds
+          : (service.request_timeout_seconds ?? null),
     };
 
     return (

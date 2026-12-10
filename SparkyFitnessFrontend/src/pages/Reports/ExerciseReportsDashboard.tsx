@@ -6,11 +6,13 @@ import WorkoutHeatmap from './WorkoutHeatmap';
 import { workoutHeatmapWindow } from '@/utils/workoutHeatmap';
 import {
   useTrainingConsistency,
+  useStrengthVolume,
   useFitnessFatigue,
   useRunEstimates,
   useWorkoutDays,
 } from '@/hooks/Reports/useReports';
 import TrainingConsistencyCard from './TrainingConsistencyCard';
+import StrengthVolumeCard from './StrengthVolumeCard';
 import FitnessFatigueCard from './FitnessFatigueCard';
 import RunEstimatesCard from './RunEstimatesCard';
 import Vo2MaxTrendCard from './Vo2MaxTrendCard';
@@ -183,7 +185,12 @@ const ExerciseReportsDashboard = ({
     activeUserId
   );
   const workoutDays = workoutDaysData?.days ?? [];
-  const { data: trainingConsistency } = useTrainingConsistency(activeUserId);
+  // The Strength view counts only lifting days (#3516).
+  const { data: trainingConsistency } = useTrainingConsistency(
+    activeUserId,
+    viewMode === 'strength' ? 'strength' : 'all'
+  );
+  const { data: strengthVolume } = useStrengthVolume(activeUserId);
   const { data: fitnessFatigue } = useFitnessFatigue(activeUserId);
   const { data: runEstimates } = useRunEstimates(activeUserId);
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
@@ -892,6 +899,7 @@ const ExerciseReportsDashboard = ({
             today={heatmapToday}
           />
           <TrainingConsistencyCard data={trainingConsistency} />
+          <StrengthVolumeCard data={strengthVolume} />
         </div>
 
         {/* Right Side: Workout Heatmap Calendar */}

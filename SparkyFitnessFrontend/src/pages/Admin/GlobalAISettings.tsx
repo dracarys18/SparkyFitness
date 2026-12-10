@@ -285,6 +285,7 @@ const GlobalAISettings = () => {
       reasoning_effort: service.reasoning_effort ?? 'medium',
       supports_audio_input: service.supports_audio_input,
       supports_native_web_search: service.supports_native_web_search,
+      request_timeout_seconds: service.request_timeout_seconds ?? null,
     });
   };
 

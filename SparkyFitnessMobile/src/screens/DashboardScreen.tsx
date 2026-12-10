@@ -38,6 +38,7 @@ import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
+import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import HydrationGauge from '../components/HydrationGauge';
 import CustomWaterAmountSheet, {
   type CustomWaterAmountSheetRef,
@@ -58,6 +59,7 @@ import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
+import DailyScoresDashboardCard from '../components/DailyScoresDashboardCard';
 import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayout';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -92,6 +94,7 @@ import {
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
+  dailyScoresRootQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -437,6 +440,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     };
   }, [trends.weight, weightUnit]);
   const weightGoal = resolveWeightGoal(profile?.target_weight, weightUnit);
+  const weightTrendOptions = useWeightTrendOptions();
 
   // CSS variable macro colors are theme-aware (lower saturation than hardcoded hex)
   const [
@@ -528,6 +532,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const trainingLoadCardVisible = useAppPreferencesStore(
     (s) => s.trainingLoadCardVisible
   );
+  const dailyScoresCardVisible = useAppPreferencesStore(
+    (s) => s.dailyScoresCardVisible
+  );
 
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
@@ -609,6 +616,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       trainingLoadCardVisible
         ? queryClient.invalidateQueries({ queryKey: trainingLoadRootQueryKey })
         : Promise.resolve(),
+      // DailyScoresDashboardCard owns its query too.
+      dailyScoresCardVisible
+        ? queryClient.invalidateQueries({ queryKey: dailyScoresRootQueryKey })
+        : Promise.resolve(),
     ]);
     setRefreshing(false);
   }, [
@@ -620,6 +631,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     refetchNutrientPrefs,
     refetchCaffeine,
     trainingLoadCardVisible,
+    dailyScoresCardVisible,
     challengesCardVisible,
     queryClient,
   ]);
@@ -1155,11 +1167,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       vo2max={trends.vo2max}
                       mood={trends.mood}
                       bloodPressure={trends.bloodPressure}
+                      expenditure={trends.expenditure}
                       range={trendsRange}
                       weightUnit={weightUnit}
                       waterUnit={waterDisplayUnit}
                       hydrationGoals={trends.hydration.hydrationGoals}
                       weightGoal={weightGoal}
+                      weightTrendOptions={weightTrendOptions}
                       calorieGoals={trends.calories.calorieGoals}
                       visibleTrends={visibleTrends}
                       activePage={chartPage}
@@ -1171,6 +1185,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                 return trainingLoadCardVisible ? (
                   <TrainingLoadDashboardCard
                     key="trainingLoad"
+                    navigation={navigation}
+                  />
+                ) : null;
+              case 'dailyScores':
+                return dailyScoresCardVisible ? (
+                  <DailyScoresDashboardCard
+                    key="dailyScores"
                     navigation={navigation}
                   />
                 ) : null;

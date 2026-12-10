@@ -126,6 +126,7 @@ export const mealTypesQueryKey = ['mealTypes'] as const;
 
 export const shoesQueryKey = ['shoes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
+export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 
 export const goalsQueryKey = (date: string) => ['goals', date] as const;
@@ -149,6 +150,11 @@ export const foodVariantsQueryKey = (foodId: string) =>
 
 export const measurementsRangeQueryKey = (startDate: string, endDate: string) =>
   ['measurementsRange', startDate, endDate] as const;
+
+export const adaptiveTdeeRangeQueryKeyRoot = ['adaptiveTdeeRange'] as const;
+
+export const adaptiveTdeeRangeQueryKey = (startDate: string, endDate: string) =>
+  [...adaptiveTdeeRangeQueryKeyRoot, startDate, endDate] as const;
 
 export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 
@@ -419,10 +425,20 @@ export const lastCookedFoodEntryQueryKey = (foodId: string) =>
 export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
   ['exerciseDashboard', startDate, endDate] as const;
 
-export const trainingConsistencyQueryKey = () =>
-  ['trainingConsistency'] as const;
+export const trainingConsistencyQueryKey = (modality = 'all') =>
+  ['trainingConsistency', modality] as const;
+
+export const strengthVolumeRootQueryKey = ['strengthVolume'] as const;
+// Keyed on the local day so the card refetches when the week turns over.
+export const strengthVolumeQueryKey = (today: string) =>
+  [...strengthVolumeRootQueryKey, today] as const;
 
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
+
+export const dailyScoresRootQueryKey = ['dailyScores'] as const;
+
+export const dailyScoresQueryKey = (date: string) =>
+  [...dailyScoresRootQueryKey, date] as const;
 
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
@@ -541,6 +557,9 @@ export const workoutLocationsQueryKey = ['workoutLocations'] as const;
 
 export const runningTrendsQueryKey = (startDate: string, endDate: string) =>
   ['cardioSessions', 'runningTrends', startDate, endDate] as const;
+
+export const paceByZoneQueryKey = (startDate: string, endDate: string) =>
+  ['cardioSessions', 'paceByZone', startDate, endDate] as const;
 
 export const runningRecordsQueryKey = () =>
   ['cardioSessions', 'runningRecords'] as const;
