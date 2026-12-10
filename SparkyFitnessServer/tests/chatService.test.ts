@@ -1636,7 +1636,11 @@ describe('chatService', () => {
 
     it('keeps an earlier hosted web search as a note', async () => {
       vi.mocked(chatRepository.getAiServiceSettingForBackend).mockResolvedValue(
-        { ...aiServiceSetting, model_name: 'gpt-6' }
+        {
+          ...aiServiceSetting,
+          model_name: 'gpt-6',
+          supports_native_web_search: true,
+        }
       );
       const real =
         await vi.importActual<typeof import('@ai-sdk/openai')>(

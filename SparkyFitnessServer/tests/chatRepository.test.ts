@@ -513,11 +513,11 @@ describe('chatRepository ai service writes keep their placeholders and values in
       request_timeout_seconds: 600,
     });
     let [, params] = mockClient.query.mock.calls[0]!;
-    expect(params.slice(12, 14)).toEqual([true, 600]);
+    expect(params.slice(13, 15)).toEqual([true, 600]);
 
     mockClient.query.mockClear();
     await chatRepository.upsertGlobalAiServiceSetting({ id: 's' });
     [, params] = mockClient.query.mock.calls[0]!;
-    expect(params.slice(12, 14)).toEqual([false, null]);
+    expect(params.slice(13, 15)).toEqual([false, null]);
   });
 });
