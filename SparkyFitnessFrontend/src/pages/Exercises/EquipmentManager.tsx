@@ -24,9 +24,11 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useCreateShoeMutation,
   useDeleteShoeMutation,
+  useGarminGear,
   useShoes,
   useUpdateShoeMutation,
 } from '@/hooks/Shoes/useShoes';
+import BikeEquipment from './BikeEquipment';
 import {
   usePlateInventory,
   useResetPlateInventoryMutation,
@@ -265,8 +267,8 @@ const PlateInventorySection: React.FC<{ canWrite: boolean }> = ({
 };
 
 /**
- * The Equipment section of the Exercises page: running shoes, the plates
- * and bars used by the plate calculator, and gym machines.
+ * The Equipment section of the Exercises page: running shoes, bikes, the
+ * plates and bars used by the plate calculator, and gym machines.
  */
 const EquipmentManager: React.FC = () => {
   const { t } = useTranslation();
@@ -279,6 +281,7 @@ const EquipmentManager: React.FC = () => {
   const deleteShoe = useDeleteShoeMutation();
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const { data: garminGear } = useGarminGear(dialogOpen && !isActingOnBehalf);
   const [editing, setEditing] = useState<ShoeResponse | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ShoeResponse | null>(null);
   // Machines (#3990) are added from this header too, so the dialog state lives here.
@@ -338,7 +341,7 @@ const EquipmentManager: React.FC = () => {
           <CardDescription>
             {t(
               'equipment.subtitle',
-              'Your running shoes, plates and bars, and gym machines.'
+              'Your running shoes, bikes, plates and bars, and gym machines.'
             )}
           </CardDescription>
         </div>
@@ -402,7 +405,11 @@ const EquipmentManager: React.FC = () => {
           shoe={editing}
           onSubmit={handleSubmit}
           isSaving={createShoe.isPending || updateShoe.isPending}
+          garminGear={garminGear}
+          canLinkGarmin={!isActingOnBehalf}
         />
+        <BikeEquipment />
+
         <ConfirmationDialog
           open={pendingDelete !== null}
           onOpenChange={(open) => !open && setPendingDelete(null)}

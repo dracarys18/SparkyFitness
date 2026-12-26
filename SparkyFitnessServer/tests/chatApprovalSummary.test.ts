@@ -3,6 +3,7 @@ import medicationRepository from '../models/medicationRepository.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
+import exerciseDb from '../models/exercise.js';
 import { getEntryById } from '../models/medicationEntryRepository.js';
 import { getMealPlanTemplatesByUserId } from '../models/mealPlanTemplateRepository.js';
 import { getChatApprovalSummary } from '../ai/chatApprovalSummary.js';
@@ -21,6 +22,9 @@ vi.mock('../models/foodRepository.js', () => ({
 vi.mock('../models/exerciseEntry.js', () => ({
   getExerciseEntryById: vi.fn(),
 }));
+vi.mock('../models/exercise.js', () => ({
+  default: { getExerciseById: vi.fn() },
+}));
 vi.mock('../models/medicationEntryRepository.js', () => ({
   getEntryById: vi.fn(),
 }));
@@ -32,6 +36,18 @@ vi.mock('../models/medicationRepository.js', () => ({
 }));
 vi.mock('../models/workoutPresetRepository.js', () => ({
   getWorkoutPresetById: vi.fn(),
+}));
+vi.mock('../ai/checkinOverrides.js', () => ({
+  findReplacedCheckinValues: vi.fn(),
+}));
+vi.mock('../services/goalService.js', () => ({
+  default: { getUserGoals: vi.fn() },
+}));
+vi.mock('../models/goalRepository.js', () => ({
+  default: { getGoalTimeline: vi.fn() },
+}));
+vi.mock('../services/preferenceService.js', () => ({
+  default: { getUserPreferences: vi.fn() },
 }));
 beforeEach(() => vi.resetAllMocks());
 it('describes a food entry from its saved snapshot, never model text', async () => {
@@ -94,7 +110,7 @@ it('summarises an update_food_variant that rewrites diary entries', async () => 
       { action: 'update_food_variant', food_id: 'food', calories: 1 },
       'owner'
     )
-  ).toBeUndefined();
+  ).toEqual({ text: 'Change Skyr', kind: 'change' });
 });
 it('describes medication entries under the same user context', async () => {
   vi.mocked(getEntryById).mockResolvedValue({
@@ -255,6 +271,30 @@ it('names the foods merge_foods deletes and the one it keeps', async () => {
     )
   ).toEqual({
     text: 'Delete greek yogurt, Greek-Yogurt, 1 other food, merged into Greek Yogurt',
+    kind: 'delete',
+  });
+});
+it('names the exercises merge_exercises deletes and the one it keeps', async () => {
+  const names: Record<string, string> = {
+    keep: 'Deadlift (Barbell)',
+    a: 'Deadlift',
+    b: 'deadlift',
+  };
+  vi.mocked(exerciseDb.getExerciseById).mockImplementation(
+    async (exerciseId: string) => ({ name: names[exerciseId] })
+  );
+  expect(
+    await getChatApprovalSummary(
+      'sparky_manage_exercise',
+      {
+        action: 'merge_exercises',
+        keep_exercise_id: 'keep',
+        remove_exercise_ids: 'a, b, c, keep',
+      },
+      'owner'
+    )
+  ).toEqual({
+    text: 'Delete Deadlift, deadlift, 1 other exercise, merged into Deadlift (Barbell)',
     kind: 'delete',
   });
 });

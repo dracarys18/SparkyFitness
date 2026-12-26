@@ -36,6 +36,8 @@ SparkyFitness — это самостоятельно размещаемая п�
 
 Она хранит данные о здоровье и управляет ими на инфраструктуре, которую контролируете вы, не полагаясь на сторонние сервисы.
 
+**Живое демо:** попробуйте SparkyFitness на [demo.sparkyfitness.com](https://demo.sparkyfitness.com/), ничего не устанавливая.
+
 ## Home Assistant
 
 Показывайте сегодняшние калории, БЖУ, тренировки и многое другое в [Home Assistant](https://www.home-assistant.io/) и записывайте воду, лекарства, чистку зубов и вес из своих автоматизаций. Нужны работающий сервер SparkyFitness и ключ API. См. [руководство по настройке](https://codewithcj.github.io/SparkyFitness/features/home-assistant).
@@ -92,6 +94,7 @@ SparkyFitness интегрируется с внешними платформа�
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (не проверено)
 - **Amazfit / Zepp** (экспериментально, через ZeppBridge)
 
 ### Тренировки и отслеживание активности

@@ -162,7 +162,7 @@ describe('FeatureSettingsScreen', () => {
     expect(toggle.props.disabled).toBe(false);
     expect(
       featureRow('labResults').getByText(
-        /Only this app\. The website has its own switch\./
+        /Affects mobile apps only\. The website has its own switch\./
       )
     ).toBeTruthy();
     expect(screen.getByLabelText('Blood pressure').props.value).toBe(true);
@@ -202,11 +202,13 @@ describe('FeatureSettingsScreen', () => {
       )
     ).toBeTruthy();
     expect(
-      row.getByText(/Only this app\. The website has its own switch\./)
+      row.getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
     ).toBeTruthy();
   });
 
-  it('lists the features in the registry order', () => {
+  it('lists the features by group, in the registry order', () => {
     renderScreen();
     const rows = screen
       .queryAllByTestId(/^feature-row-/)
@@ -218,9 +220,15 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-immunizations',
       'feature-row-bloodPressure',
       'feature-row-oralCare',
+      'feature-row-routines',
+      'feature-row-symptoms',
       'feature-row-fasting',
+      'feature-row-recipeBook',
+      'feature-row-recipesTab',
+      'feature-row-nutriScore',
       'feature-row-mindfulness',
       'feature-row-aiCoaches',
+      'feature-row-seasonal',
     ]);
   });
 
@@ -239,7 +247,9 @@ describe('FeatureSettingsScreen', () => {
       )
     ).toBeTruthy();
     expect(
-      row.getByText(/Only this app\. The website has its own switch\./)
+      row.getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
     ).toBeTruthy();
     // Its own group, between Health and Wellbeing.
     const text = JSON.stringify(screen.toJSON());
@@ -247,6 +257,38 @@ describe('FeatureSettingsScreen', () => {
     expect(nutrition).toBeGreaterThan(text.indexOf('"Health"'));
     expect(nutrition).toBeLessThan(text.indexOf('"Fasting"'));
     expect(text.indexOf('"Fasting"')).toBeLessThan(text.indexOf('"Wellbeing"'));
+  });
+
+  it('distinguishes the recipe book switch from the mobile-only tab choice', () => {
+    renderScreen();
+    expect(
+      featureRow('recipeBook').getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
+    ).toBeTruthy();
+    expect(
+      featureRow('recipesTab').getByText(/Affects mobile apps only\.$/)
+    ).toBeTruthy();
+    expect(
+      featureRow('recipesTab').queryByText(/website has its own switch/)
+    ).toBeNull();
+    const toggle = screen.getByTestId('feature-switch-recipeBook');
+    // React Native exposes the switch state as "on" on Android.
+    expect(toggle.props.value ?? toggle.props.on).toBe(true);
+    fireEvent(toggle, 'valueChange', false);
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', false);
+    expect(mockSetFeatureOn).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the Recipes tab setting while the recipe book is off', () => {
+    mockFeaturesOff = new Set<FeatureKey>(['recipeBook']);
+    renderScreen();
+    expect(screen.queryByTestId('feature-row-recipesTab')).toBeNull();
+    const toggle = screen.getByTestId('feature-switch-recipeBook');
+    expect(toggle.props.value ?? toggle.props.on).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', true);
+    expect(mockSetFeatureOn).toHaveBeenCalledTimes(1);
   });
 
   it('turns fasting off in this app, and back on', () => {
@@ -340,6 +382,51 @@ describe('FeatureSettingsScreen', () => {
     expect(toggle.props.value).toBe(false);
     fireEvent(toggle, 'valueChange', true);
     expect(mockSetFeatureOn).toHaveBeenLastCalledWith('oralCare', true);
+  });
+
+  it('lists symptoms, on by default, and says episode reminders follow it', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Symptoms');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    const row = featureRow('symptoms');
+    expect(
+      row.getByText(
+        /^Log symptoms and episodes with their severity, triggers and what helped, and see them over time\./
+      )
+    ).toBeTruthy();
+    expect(
+      row.getByText(
+        /While it is off, reminders about ongoing episodes stop and come back when you turn it on\./
+      )
+    ).toBeTruthy();
+    expect(
+      row.getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
+    ).toBeTruthy();
+  });
+
+  it('turns symptoms off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-symptoms'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('symptoms', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['symptoms']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-symptoms');
+    expect(toggle.props.value).toBe(false);
+    // Only symptoms is off.
+    expect(screen.getByTestId('feature-switch-oralCare').props.value).toBe(
+      true
+    );
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('symptoms', true);
   });
 
   it('turns coaches on in this app', () => {

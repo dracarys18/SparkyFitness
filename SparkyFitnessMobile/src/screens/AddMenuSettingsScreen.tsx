@@ -1,6 +1,11 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+  NotSearchable,
+} from '../components/SettingsTarget';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
@@ -16,16 +21,19 @@ import { ReorderSwitchList } from '../components/ReorderSwitchList';
 import Button from '../components/ui/Button';
 import {
   ADD_MENU_CARD_LABELS,
+  ADD_MENU_ITEM_FEATURES,
   ADD_MENU_ITEM_ICONS,
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_TINTS,
   DEFAULT_ADD_MENU_CARDS,
+  isAddMenuSyncKey,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
 import { useServerConnection } from '../hooks';
 import { useAddMenuItemAvailable } from '../hooks/useAddMenuItemAvailable';
 import { useAddMenuItemLabel } from '../hooks/useAddMenuItemLabel';
+import { useManualSyncProviders } from '../hooks/useManualSyncProviders';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
@@ -33,9 +41,11 @@ import type { RootStackScreenProps } from '../types/navigation';
 import {
   chunkIntoLines,
   groupRowsByStyle,
+  isAddMenuItemShown,
   mergeGroupOrder,
   placeInCardSlot,
   resolveAddMenuCards,
+  resolveRowStyle,
   rowKeys,
 } from '../utils/addMenu';
 import { resolveKeyOrder } from '../utils/reorderUtils';
@@ -69,6 +79,12 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
   const hiddenAddMenuItems = useAppPreferencesStore(
     (s) => s.hiddenAddMenuItems
   );
+  const shownOptInAddMenuItems = useAppPreferencesStore(
+    (s) => s.shownOptInAddMenuItems
+  );
+  const { types: connectedSyncTypes } = useManualSyncProviders();
+  const isShown = (key: AddMenuItemKey) =>
+    isAddMenuItemShown(key, hiddenAddMenuItems, shownOptInAddMenuItems);
   const setAddMenuCards = useAppPreferencesStore((s) => s.setAddMenuCards);
   const setAddMenuOrder = useAppPreferencesStore((s) => s.setAddMenuOrder);
   const setAddMenuItemHidden = useAppPreferencesStore(
@@ -88,11 +104,20 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
     () =>
       groupRowsByStyle(
         rowKeys(addMenuOrder, cards).filter(
-          (key) => !hiddenAddMenuItems.includes(key)
+          (key) =>
+            isAvailable(key) &&
+            isAddMenuItemShown(key, hiddenAddMenuItems, shownOptInAddMenuItems)
         ),
         addMenuRowStyles
       ),
-    [addMenuOrder, addMenuRowStyles, cards, hiddenAddMenuItems]
+    [
+      addMenuOrder,
+      addMenuRowStyles,
+      cards,
+      hiddenAddMenuItems,
+      isAvailable,
+      shownOptInAddMenuItems,
+    ]
   );
   const styleOptions = useMemo(
     () => [
@@ -112,15 +137,15 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
     [t]
   );
   const rowGroups = useMemo(() => {
-    const groups = groupRowsByStyle(
-      rowKeys(addMenuOrder, cards).filter(isAvailable),
-      addMenuRowStyles
-    );
+    const available = rowKeys(addMenuOrder, cards).filter(isAvailable);
+    const groups = groupRowsByStyle(available, addMenuRowStyles);
     // Which line a pair or button lands on, counting only the ones shown.
     const lineOf = new Map<AddMenuItemKey, number>();
     for (const style of ['compact', 'action'] as const) {
       chunkIntoLines(
-        groups[style].filter((key) => !hiddenAddMenuItems.includes(key))
+        groups[style].filter((key) =>
+          isAddMenuItemShown(key, hiddenAddMenuItems, shownOptInAddMenuItems)
+        )
       ).forEach((keys, index) =>
         keys.forEach((key) => lineOf.set(key, index + 1))
       );
@@ -136,53 +161,63 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
         />
       ),
       detail: (
-        <BottomSheetPicker<AddMenuRowStyle>
-          value={style}
-          options={styleOptions}
-          onSelect={(picked) => setAddMenuRowStyle(key, picked)}
-          title={t('addMenuSettings.showAs', { defaultValue: 'Show as' })}
-          renderTrigger={({ onPress, selectedOption }) => (
-            <View className="flex-row items-center">
-              <Pressable
-                testID={`add-menu-style-${key}`}
-                onPress={onPress}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={t('addMenuSettings.showAsValue', {
-                  defaultValue: 'Show as {{style}}',
-                  style: selectedOption?.label,
-                })}
-                className="flex-row items-center mt-0.5 self-start"
-              >
-                <Text className="text-xs" style={{ color: accentColor }}>
-                  {t('addMenuSettings.showAsValue', {
+        <NotSearchable reason="per tile, part of the Quick Actions layout">
+          <BottomSheetPicker<AddMenuRowStyle>
+            value={style}
+            options={styleOptions}
+            onSelect={(picked) => setAddMenuRowStyle(key, picked)}
+            title={t('addMenuSettings.showAs', { defaultValue: 'Show as' })}
+            renderTrigger={({ onPress, selectedOption }) => (
+              <View className="flex-row items-center">
+                <Pressable
+                  testID={`add-menu-style-${key}`}
+                  onPress={onPress}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('addMenuSettings.showAsValue', {
                     defaultValue: 'Show as {{style}}',
                     style: selectedOption?.label,
                   })}
-                </Text>
-                <Icon name="chevron-expand" size={12} color={accentColor} />
-              </Pressable>
-              {lineOf.has(key) ? (
-                <Text className="text-xs text-text-muted ml-2">
-                  {t('addMenuSettings.lineNumber', {
-                    defaultValue: 'Line {{number}}',
-                    number: lineOf.get(key),
-                  })}
-                </Text>
-              ) : null}
-            </View>
-          )}
-        />
+                  className="flex-row items-center mt-0.5 self-start"
+                >
+                  <Text className="text-xs" style={{ color: accentColor }}>
+                    {t('addMenuSettings.showAsValue', {
+                      defaultValue: 'Show as {{style}}',
+                      style: selectedOption?.label,
+                    })}
+                  </Text>
+                  <Icon name="chevron-expand" size={12} color={accentColor} />
+                </Pressable>
+                {lineOf.has(key) ? (
+                  <Text className="text-xs text-text-muted ml-2">
+                    {t('addMenuSettings.lineNumber', {
+                      defaultValue: 'Line {{number}}',
+                      number: lineOf.get(key),
+                    })}
+                  </Text>
+                ) : null}
+              </View>
+            )}
+          />
+        </NotSearchable>
       ),
     });
+    // The sync items have their own section below the buttons, whatever style
+    // they are shown as, so they are not listed twice.
+    const own = (keys: AddMenuItemKey[]) =>
+      keys.filter((key) => !isAddMenuSyncKey(key));
     return {
-      list: groups.list.map((key) => toItem(key, 'list')),
-      compact: groups.compact.map((key) => toItem(key, 'compact')),
-      action: groups.action.map((key) => toItem(key, 'action')),
+      list: own(groups.list).map((key) => toItem(key, 'list')),
+      compact: own(groups.compact).map((key) => toItem(key, 'compact')),
+      action: own(groups.action).map((key) => toItem(key, 'action')),
+      sync: available
+        .filter(isAddMenuSyncKey)
+        .map((key) => toItem(key, resolveRowStyle(key, addMenuRowStyles))),
     };
   }, [
     accentColor,
     hiddenAddMenuItems,
+    shownOptInAddMenuItems,
     isAvailable,
     addMenuOrder,
     addMenuRowStyles,
@@ -203,14 +238,22 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
       })),
     [isAvailable, labelFor]
   );
-  const someFeaturesOff = ADD_MENU_ITEM_KEYS.some((key) => !isAvailable(key));
+  // Only an item of a feature that is off counts here; a sync item whose
+  // service is not connected is just not listed.
+  const someFeaturesOff = ADD_MENU_ITEM_KEYS.some(
+    (key) => ADD_MENU_ITEM_FEATURES[key] != null && !isAvailable(key)
+  );
   const isDefault =
     hiddenAddMenuItems.length === 0 &&
+    shownOptInAddMenuItems.length === 0 &&
     Object.keys(addMenuRowStyles).length === 0 &&
     cards.every((key, index) => key === DEFAULT_ADD_MENU_CARDS[index]) &&
     resolveKeyOrder(addMenuOrder, ADD_MENU_ITEM_KEYS).every(
       (key, index) => key === ADD_MENU_ITEM_KEYS[index]
     );
+
+  // Offline with no saved list of services, the section would only mislead.
+  const syncSectionVisible = connectedSyncTypes.length > 0 || isConnected;
 
   const header = useScreenHeader({
     title: t('screens.addMenuSettings', { defaultValue: 'Quick Actions' }),
@@ -226,63 +269,65 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
       ? labelFor(key)
       : t('addMenuSettings.emptySlot', { defaultValue: 'Empty' });
     return (
-      <BottomSheetPicker<AddMenuItemKey>
-        key={slotIndex}
-        value={key}
-        options={pickerOptions}
-        onSelect={(picked) =>
-          setAddMenuCards(placeInCardSlot(cards, slotIndex, picked))
-        }
-        title={t('addMenuSettings.chooseCard', {
-          defaultValue: 'Choose a tile',
-        })}
-        renderTrigger={({ onPress }) => (
-          <Pressable
-            testID={`add-menu-slot-${slotIndex}`}
-            accessibilityRole="button"
-            accessibilityLabel={t('addMenuSettings.slotLabel', {
-              defaultValue: 'Tile {{number}}: {{name}}',
-              number: slotIndex + 1,
-              name,
-            })}
-            accessibilityHint={t('addMenuSettings.slotHint', {
-              defaultValue: 'Opens a list to choose what goes here',
-            })}
-            onPress={onPress}
-            className="flex-1 items-center px-0.5"
-            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-          >
-            {shown ? (
-              <AddMenuIconTile
-                icon={ADD_MENU_ITEM_ICONS[key]}
-                color={tintColors[ADD_MENU_ITEM_TINTS[key]]}
-                size="card"
-              />
-            ) : (
-              // A text color, not a border token: the border tokens
-              // nearly vanish on the raised tile row in the dark themes.
-              <View
-                testID={`add-menu-slot-${slotIndex}-empty`}
-                className="border-dashed border-text-secondary"
-                style={{
-                  width: 52,
-                  height: 52,
-                  borderRadius: 18,
-                  borderWidth: 1.5,
-                }}
-              />
-            )}
-            <Text
-              className={`text-sm font-medium mt-2 text-center ${shown ? 'text-text-primary' : 'text-text-muted'}`}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
+      <NotSearchable reason="per tile, part of the Quick Actions layout">
+        <BottomSheetPicker<AddMenuItemKey>
+          key={slotIndex}
+          value={key}
+          options={pickerOptions}
+          onSelect={(picked) =>
+            setAddMenuCards(placeInCardSlot(cards, slotIndex, picked))
+          }
+          title={t('addMenuSettings.chooseCard', {
+            defaultValue: 'Choose a tile',
+          })}
+          renderTrigger={({ onPress }) => (
+            <Pressable
+              testID={`add-menu-slot-${slotIndex}`}
+              accessibilityRole="button"
+              accessibilityLabel={t('addMenuSettings.slotLabel', {
+                defaultValue: 'Tile {{number}}: {{name}}',
+                number: slotIndex + 1,
+                name,
+              })}
+              accessibilityHint={t('addMenuSettings.slotHint', {
+                defaultValue: 'Opens a list to choose what goes here',
+              })}
+              onPress={onPress}
+              className="flex-1 items-center px-0.5"
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
             >
-              {shown ? (ADD_MENU_CARD_LABELS[key]?.(t) ?? name) : name}
-            </Text>
-          </Pressable>
-        )}
-      />
+              {shown ? (
+                <AddMenuIconTile
+                  icon={ADD_MENU_ITEM_ICONS[key]}
+                  color={tintColors[ADD_MENU_ITEM_TINTS[key]]}
+                  size="card"
+                />
+              ) : (
+                // A text color, not a border token: the border tokens
+                // nearly vanish on the raised tile row in the dark themes.
+                <View
+                  testID={`add-menu-slot-${slotIndex}-empty`}
+                  className="border-dashed border-text-secondary"
+                  style={{
+                    width: 52,
+                    height: 52,
+                    borderRadius: 18,
+                    borderWidth: 1.5,
+                  }}
+                />
+              )}
+              <Text
+                className={`text-sm font-medium mt-2 text-center ${shown ? 'text-text-primary' : 'text-text-muted'}`}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                {shown ? (ADD_MENU_CARD_LABELS[key]?.(t) ?? name) : name}
+              </Text>
+            </Pressable>
+          )}
+        />
+      </NotSearchable>
     );
   };
 
@@ -319,7 +364,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingTop: 16,
@@ -339,9 +384,11 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
         </Text>
         <AddMenuPreview cards={cards} groups={previewGroups} />
 
-        <Text className="text-text-primary text-base font-semibold mt-8 mb-1">
-          {t('addMenuSettings.cardsTitle', { defaultValue: 'Tiles' })}
-        </Text>
+        <SettingsTarget id="quickActionTiles">
+          <Text className="text-text-primary text-base font-semibold mt-8 mb-1">
+            {t('addMenuSettings.cardsTitle', { defaultValue: 'Tiles' })}
+          </Text>
+        </SettingsTarget>
         <Text className="text-text-secondary text-sm mb-4">
           {t('addMenuSettings.cardsDescription', {
             defaultValue:
@@ -369,7 +416,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
               <ReorderSwitchList
                 items={items}
                 testIDPrefix="add-menu"
-                isEnabled={(key) => !hiddenAddMenuItems.includes(key)}
+                isEnabled={isShown}
                 onToggle={(key, enabled) => setAddMenuItemHidden(key, !enabled)}
                 onReorder={(reordered) =>
                   setAddMenuOrder(
@@ -389,6 +436,51 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
             </View>
           );
         })}
+        {syncSectionVisible && (
+          <View>
+            <Text className="text-text-primary text-base font-semibold mt-8 mb-1">
+              {t('addMenuSettings.syncTitle', { defaultValue: 'Sync' })}
+            </Text>
+            <Text className="text-text-secondary text-sm mb-4">
+              {t('addMenuSettings.syncDescription', {
+                defaultValue:
+                  "Sync a connected service from the + menu. Only services you've connected are listed.",
+              })}
+            </Text>
+            {rowGroups.sync.length > 0 ? (
+              <ReorderSwitchList
+                items={rowGroups.sync}
+                testIDPrefix="add-menu"
+                isEnabled={isShown}
+                onToggle={(key, enabled) => setAddMenuItemHidden(key, !enabled)}
+                onReorder={(reordered) =>
+                  setAddMenuOrder(
+                    mergeGroupOrder(addMenuOrder, cards, reordered)
+                  )
+                }
+                reorderA11yLabel={(name) =>
+                  t('addMenuSettings.reorder', {
+                    defaultValue: 'Reorder {{name}}',
+                    name,
+                  })
+                }
+                reorderA11yHint={t('addMenuSettings.reorderHint', {
+                  defaultValue: 'Changes where this row sits in Quick Actions',
+                })}
+              />
+            ) : connectedSyncTypes.length === 0 ? (
+              <Text
+                testID="add-menu-sync-empty"
+                className="text-text-muted text-sm"
+              >
+                {t('addMenuSettings.syncEmpty', {
+                  defaultValue:
+                    'Connect Garmin, Strava or another service on the website to sync it from here.',
+                })}
+              </Text>
+            ) : null}
+          </View>
+        )}
         {someFeaturesOff && (
           <FeaturesOffNotice
             className="mt-4"
@@ -413,7 +505,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
             </Text>
           </Button>
         </View>
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

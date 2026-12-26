@@ -276,6 +276,20 @@ describe('processPolarSleep hypnogram stages (issue #2431)', () => {
     ]);
   });
 
+  it('saves unrecognised sleep as asleep, never light (#4126)', async () => {
+    await processPolarSleep(UID, CID, [
+      {
+        ...(night as Record<string, unknown>),
+        hypnogram: { '23:39': 2, '01:00': 3, '02:00': 5 },
+      } as never,
+    ]);
+    expect(stageCalls().map((s) => s.stage_type)).toEqual([
+      'light',
+      'light',
+      'asleep',
+    ]);
+  });
+
   it('keeps the stage total inside the recorded night', async () => {
     await processPolarSleep(UID, CID, [night]);
     const stages = stageCalls();
@@ -379,7 +393,8 @@ describe('processPolarActivity daily metrics (issue #2471)', () => {
       UID,
       CID,
       8154,
-      '2026-09-13'
+      '2026-09-13',
+      'Polar'
     );
     // The old "Steps" custom category must no longer be created or written.
     expect(measurementRepository.createCustomCategory).not.toHaveBeenCalledWith(
@@ -460,7 +475,8 @@ describe('processPolarActivity daily metrics (issue #2471)', () => {
       UID,
       CID,
       0,
-      '2026-09-13'
+      '2026-09-13',
+      'Polar'
     );
   });
 

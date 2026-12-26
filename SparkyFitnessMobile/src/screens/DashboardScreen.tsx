@@ -5,7 +5,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWaitingWaterSummary } from '../hooks/useWaitingWaterSummary';
-import { hasSupplementNutrition, isShownByFeature } from '@workspace/shared';
+import {
+  hasSupplementNutrition,
+  isShownByFeature,
+  toDisplayCarbs,
+} from '@workspace/shared';
 import React, {
   useCallback,
   useEffect,
@@ -27,17 +31,31 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
+import ActionSheet, {
+  type ActionSheetItem,
+  type ActionSheetRef,
+} from '../components/ActionSheet';
 import CalorieRingCard from '../components/CalorieRingCard';
 import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
+import HideableHeader from '../components/HideableHeader';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
+import FamilyDashboardView from '../components/FamilyDashboardView';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
+import WeightPlateauCard from '../components/WeightPlateauCard';
+import { useCustomReportList } from '../hooks/useCustomReports';
+import { selectPinnedCustomReports } from '../utils/pinnedCustomReports';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import HydrationGauge from '../components/HydrationGauge';
 import CustomWaterAmountSheet, {
@@ -47,6 +65,11 @@ import CaffeineCard from '../components/CaffeineCard';
 import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import { useBackgroundWaterSync } from '../hooks/useBackgroundWaterSync';
 import Icon from '../components/Icon';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import {
+  breastfeedingLabel,
+  fromExerciseNote,
+} from '../utils/breastfeedingLabel';
 import MacroCard from '../components/MacroCard';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
@@ -55,6 +78,9 @@ import MoodCard from '../components/mood/MoodCard';
 import LabResultsCard from '../components/labs/LabResultsCard';
 import OralCareCard from '../components/oralCare/OralCareCard';
 import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
+import RoutinesCard from '../components/RoutinesCard';
+import YearInReviewCard from '../components/YearInReviewCard';
+import { routinesQueryKeyRoot, useRoutinesForDay } from '../hooks/useRoutines';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
@@ -64,6 +90,9 @@ import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayou
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
 import { ServerStatusView } from '../components/ServerGate';
+import { useVersionWarning } from '../hooks/useVersionWarning';
+import VersionWarningBanner from '../components/VersionWarningBanner';
+import AccountNoticeCard from '../components/AccountNoticeCard';
 import OfflineBanner from '../components/OfflineBanner';
 import type { DailySummary } from '../types/dailySummary';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
@@ -73,6 +102,7 @@ import {
   useCustomNutrients,
   useDailySummary,
   useBloodAlcohol,
+  useFamilyUsers,
   useCaffeineKinetics,
   useHealthTrends,
   useMeasurements,
@@ -83,6 +113,7 @@ import {
   useWaterIntakeMutation,
   useWidgetSync,
 } from '../hooks';
+import { familyDiaryUserName } from '../utils/familyDiary';
 import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
 import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
@@ -95,6 +126,12 @@ import {
   pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
   dailyScoresRootQueryKey,
+  waterContainersQueryKey,
+  customReportsQueryKey,
+  customReportDataQueryKeyRoot,
+  externalProvidersQueryKey,
+  familyUsersQueryKey,
+  accountRequestsQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -174,6 +211,7 @@ function renderDashboardCardColumns(
 
 const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const { t, i18n: translationI18n } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const dateLocale = translationI18n.language.startsWith('pl')
     ? 'pl-PL'
     : 'en-US';
@@ -235,6 +273,64 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const dateFutureColor =
     (useCSSVariable('--color-date-future') as string) || '#0ea5e9';
 
+  const {
+    isConnected,
+    isLoading: isConnectionLoading,
+    status: connectionStatus,
+    refetch: recheckConnection,
+    connectedServer,
+  } = useServerConnection();
+  // Keep the version check mounted while switching days and loading summaries.
+  const versionNotice = useVersionWarning(connectedServer);
+  // With the server away the Dashboard shows what the phone holds: the day's
+  // totals (the last copy plus what is waiting to upload) and the water card.
+  const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
+  const familySheetRef = useRef<ActionSheetRef>(null);
+  const [viewingFamilyUserId, setViewingFamilyUserId] = useState<string | null>(
+    null
+  );
+  const { data: familyUsers = [] } = useFamilyUsers({
+    enabled: isConnected,
+    refetchOnFocus: true,
+  });
+  const hasFamilyUsers = isConnected && familyUsers.length > 0;
+  // Derived from the live member list, so a member whose access was revoked
+  // drops out of the toggle without an effect.
+  const viewingFamilyUser =
+    familyUsers.find((user) => user.userId === viewingFamilyUserId) ?? null;
+  const unnamedMember = t('familyDiary.unnamedMember', {
+    defaultValue: 'Family member',
+  });
+  const familyToggleLabel = viewingFamilyUser
+    ? t('dashboard.showMyDashboard', { defaultValue: 'Show my dashboard' })
+    : t('dashboard.showFamilyDashboard', {
+        defaultValue: 'Show family dashboard',
+      });
+  const familySheetItems: ActionSheetItem[] = [
+    {
+      key: 'self',
+      label: t('dashboard.myDashboard', { defaultValue: 'My dashboard' }),
+      onPress: () => setViewingFamilyUserId(null),
+    },
+    ...familyUsers.map((user) => ({
+      key: user.userId,
+      label: familyDiaryUserName(user, unnamedMember),
+      icon: 'people' as const,
+      onPress: () => setViewingFamilyUserId(user.userId),
+    })),
+  ];
+  // One member: the button toggles straight between you and them, like the
+  // web. Several: it asks which profile to show.
+  const toggleFamilyDashboard = useCallback(() => {
+    if (viewingFamilyUser) {
+      setViewingFamilyUserId(null);
+    } else if (familyUsers.length === 1) {
+      setViewingFamilyUserId(familyUsers[0].userId);
+    } else {
+      familySheetRef.current?.present();
+    }
+  }, [familyUsers, viewingFamilyUser]);
+
   const syncNativeHeaderDatePicker = useCallback(() => {
     if (!usesNativeTabs) return;
     // Beside a vertical bar, wait for the first measurement: setting all three
@@ -283,9 +379,23 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         dateLabel: `${formatDateLabel(selectedDate, t, dateLocale)} ▾`,
         t,
         locale: dateLocale,
+        leadingAction: hasFamilyUsers
+          ? {
+              sfSymbol: viewingFamilyUser
+                ? 'person.2.circle.fill'
+                : 'person.2.fill',
+              onPress: toggleFamilyDashboard,
+              accessibilityLabel: familyToggleLabel,
+              identifier: 'family-dashboard',
+            }
+          : undefined,
       }
     );
   }, [
+    familyToggleLabel,
+    hasFamilyUsers,
+    toggleFamilyDashboard,
+    viewingFamilyUser,
     dateFutureColor,
     dateLocale,
     datePastColor,
@@ -301,15 +411,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     dateColumnCollapsed,
   ]);
 
-  const {
-    isConnected,
-    isLoading: isConnectionLoading,
-    status: connectionStatus,
-    refetch: recheckConnection,
-  } = useServerConnection();
-  // With the server away the Dashboard shows what the phone holds: the day's
-  // totals (the last copy plus what is waiting to upload) and the water card.
-  const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
   const { summary, isLoading, isError, refetch } = useDailySummary({
     date: selectedDate,
     enabled: isConnected || isOffline,
@@ -358,6 +459,12 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   // in the linked variant's own unit instead of a millilitre figure it does
   // not have.
   const linkedPressLabel = useMemo(() => {
+    if (activeWaterContainer?.linked_meal_id) {
+      // "1 serving · Morning shake" (#2898).
+      const amount = `${formatLocalizedNumber(Number(activeWaterContainer.linked_quantity ?? 1), { maximumFractionDigits: 2 })} ${activeWaterContainer.linked_meal_serving_unit || 'serving'}`;
+      const meal = activeWaterContainer.linked_meal_name;
+      return meal ? `${amount} \u00b7 ${meal}` : amount;
+    }
     if (!activeWaterContainer?.linked_food_id) return undefined;
     const quantity = Number(activeWaterContainer.linked_quantity ?? 1);
     const unit = activeWaterContainer.linked_variant_serving_unit || '';
@@ -373,10 +480,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     () =>
       waterQuickAddPresets.map((preset) => {
         const quantity = Number(preset.linked_quantity ?? 1);
-        const unit = preset.linked_variant_serving_unit || '';
+        const unit = preset.linked_meal_id
+          ? preset.linked_meal_serving_unit || 'serving'
+          : preset.linked_variant_serving_unit || '';
         return {
           id: preset.id,
-          name: preset.linked_food_name || preset.name,
+          name:
+            preset.linked_food_name || preset.linked_meal_name || preset.name,
           pressLabel:
             unit && Number.isFinite(quantity) && quantity > 0
               ? `${formatLocalizedNumber(quantity, { maximumFractionDigits: 2 })} ${unit}`
@@ -389,6 +499,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const healthTrendOrder = useAppPreferencesStore((s) => s.healthTrendOrder);
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
+  );
+  const pinnedCustomReportIds = useAppPreferencesStore(
+    (s) => s.pinnedCustomReportIds
+  );
+  const { reports: savedCustomReports } = useCustomReportList({
+    enabled: isConnected && pinnedCustomReportIds.length > 0,
+  });
+  const pinnedCustomReports = useMemo(
+    () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
+    [savedCustomReports, pinnedCustomReportIds]
   );
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
@@ -462,6 +582,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const [chartPage, setChartPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
+  const onTabBarScroll = useHideTabBarOnScroll();
   const dashboardCardOrder = useAppPreferencesStore(
     (s) => s.dashboardCardOrder
   );
@@ -526,6 +647,17 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const oralCareCardVisible = useAppPreferencesStore(
     (s) => s.oralCareCardVisible
   );
+  const routinesCardVisible = useAppPreferencesStore(
+    (s) => s.routinesCardVisible
+  );
+  // The same day query the card reads: with no routines the card draws
+  // nothing, so it is left out of the grid rather than leaving an empty cell.
+  const routinesCardShown = routinesCardVisible && isFeatureOn('routines');
+  const { data: dashboardRoutines } = useRoutinesForDay(
+    selectedDate,
+    routinesCardShown
+  );
+  const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -579,28 +711,47 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }, [queryClient])
   );
 
+  // Any of these queries can put the Dashboard in its error state.
+  const refetchRequiredQueries = useCallback(
+    () => Promise.all([refetch(), refetchPreferences(), refetchMeasurements()]),
+    [refetch, refetchPreferences, refetchMeasurements]
+  );
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
-      refetch(),
-      refetchPreferences(),
-      refetchMeasurements(),
+      refetchRequiredQueries(),
       refetchTrends(),
       refetchCustomNutrients(),
       refetchNutrientPrefs(),
       refetchCaffeine(),
       // The intake curve cards and FastingCard own their own queries; nudge them on pull-to-refresh.
       invalidateIntakeKinetics(queryClient),
+      // HydrationCard water containers / quick-add drinks can change on web or another device.
+      queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
+      // Sharing can be granted on the website: rediscover family members.
+      queryClient.invalidateQueries({ queryKey: familyUsersQueryKey }),
+      // A reset warning or a request can arrive while the dashboard is open.
+      queryClient.invalidateQueries({ queryKey: accountRequestsQueryKey }),
+      // Pinned custom charts read saved reports and their data, which can change on the web.
+      queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
+      queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),
+      // The + sheet's Sync items follow the connected providers, which can be
+      // connected or removed on the website.
+      queryClient.invalidateQueries({ queryKey: externalProvidersQueryKey }),
       queryClient.invalidateQueries({ queryKey: fastingRootQueryKey }),
       // MedicationsCard owns its own queries.
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
       queryClient.invalidateQueries({ queryKey: ['mindfulness'] }),
+      // The weight plateau card reads its own 90-day measurements range.
+      queryClient.invalidateQueries({ queryKey: ['measurementsRange'] }),
       // MoodCard owns its own query.
       queryClient.invalidateQueries({ queryKey: moodEntriesRootQueryKey }),
       // LabResultsCard reads the lab markers and their latest values.
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
       queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
+      queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot }),
       // Cycle is one switch for the whole account, which the website or
       // another phone can turn on or off (#3864); CycleCard also owns its
       // cycles and pregnancy queries.
@@ -623,9 +774,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     ]);
     setRefreshing(false);
   }, [
-    refetch,
-    refetchPreferences,
-    refetchMeasurements,
+    refetchRequiredQueries,
     refetchTrends,
     refetchCustomNutrients,
     refetchNutrientPrefs,
@@ -693,6 +842,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        onScroll={onTabBarScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={false}
@@ -711,14 +862,31 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             calorieGoal={eaten + remaining}
             remainingCalories={remaining}
             progressPercent={progress / 100}
+            note={breastfeedingLabel(daySummary.breastfeeding, energyUnit, t)}
           />
         ) : null}
         {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
+        {medicationsCardVisible && isFeatureOn('medications') ? (
+          <MedicationsCard navigation={navigation} />
+        ) : null}
+        {symptomsCardVisible && isFeatureOn('symptoms') ? (
+          <SymptomsCard navigation={navigation} date={selectedDate} />
+        ) : null}
+        {moodCardVisible ? (
+          <MoodCard navigation={navigation} date={selectedDate} />
+        ) : null}
       </ScrollView>
     );
   };
 
   // Render content based on state
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !verticalBar,
+    enabled: true,
+    view: `${selectedDate}|${connectionStatus}`,
+  });
+  useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
+
   const renderContent = () => {
     // The server is away but the phone holds the day: show what it can.
     // Without a saved summary there are no totals: only the water card shows.
@@ -742,6 +910,17 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       );
     }
 
+    if (viewingFamilyUser) {
+      return (
+        <FamilyDashboardView
+          familyUser={viewingFamilyUser}
+          scrollRef={scrollViewRef}
+          date={selectedDate}
+          bottomPadding={80 + activeWorkoutBarPadding}
+        />
+      );
+    }
+
     // Loading state
     if (
       isLoading ||
@@ -762,22 +941,40 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     // Error state
     if (isError || isPreferencesError || isMeasurementsError) {
       return (
-        <StatusView
-          icon="alert-circle"
-          iconTone="danger"
-          iconSize={64}
-          title={t('dashboard.loadFailed', {
-            defaultValue: 'Failed to load summary',
-          })}
-          subtitle={t('dashboard.checkConnection', {
-            defaultValue: 'Please check your connection and try again.',
-          })}
-          action={{
-            label: t('common.retry', { defaultValue: 'Retry' }),
-            onPress: () => refetch(),
-            variant: 'primary',
+        <ScrollView
+          className="flex-1 px-4"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingBottom: 80 + activeWorkoutBarPadding,
           }}
-        />
+          contentInsetAdjustmentBehavior={
+            usesNativeTabs ? 'automatic' : 'never'
+          }
+          automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        >
+          <View className="grow justify-center">
+            <StatusView
+              inline
+              icon="alert-circle"
+              iconTone="danger"
+              iconSize={64}
+              title={t('dashboard.loadFailed', {
+                defaultValue: 'Failed to load summary',
+              })}
+              subtitle={t('dashboard.checkConnection', {
+                defaultValue: 'Please check your connection and try again.',
+              })}
+              action={{
+                label: t('common.retry', { defaultValue: 'Retry' }),
+                onPress: () => void refetchRequiredQueries(),
+                variant: 'primary',
+              }}
+            />
+          </View>
+          <AccountNoticeCard />
+          {versionNotice && <VersionWarningBanner warning={versionNotice} />}
+          <YearInReviewCard />
+        </ScrollView>
       );
     }
 
@@ -787,7 +984,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }
 
     const { eaten, burned, remaining, goal, progress } = summary.calorieBalance;
-    const showNetCarbs = preferences.show_net_carbs === true;
+    const showNetCarbs =
+      preferences.show_net_carbs === true ||
+      preferences.carb_display_basis === 'excluding_fiber';
 
     return (
       <ScrollView
@@ -801,6 +1000,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
+        onScroll={onTabBarScroll}
         scrollEventThrottle={16}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
@@ -812,6 +1012,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
+        <AccountNoticeCard />
+        {versionNotice && <VersionWarningBanner warning={versionNotice} />}
+        <YearInReviewCard />
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {
@@ -828,6 +1031,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     calorieGoal={eaten + remaining}
                     remainingCalories={remaining}
                     progressPercent={progress / 100}
+                    note={breastfeedingLabel(
+                      summary.breastfeeding,
+                      energyUnit,
+                      t
+                    )}
                   />
                 ) : null;
               case 'askSparky':
@@ -967,7 +1175,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                           if (nutrientKey === 'protein')
                             goal = summary.protein.goal || undefined;
                           else if (nutrientKey === 'carbs')
-                            goal = summary.carbs.goal || undefined;
+                            goal =
+                              summary.carbs.goal > 0
+                                ? showNetCarbs
+                                  ? toDisplayCarbs(
+                                      summary.carbs.goal,
+                                      summary.fiber.goal ?? 0,
+                                      'excluding_fiber'
+                                    )
+                                  : summary.carbs.goal
+                                : undefined;
                           else if (nutrientKey === 'fat')
                             goal = summary.fat.goal || undefined;
                           else if (nutrientKey === 'dietary_fiber')
@@ -980,6 +1197,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                           const displayLabel =
                             nutrientKey === 'carbs' && showNetCarbs
                               ? t('nutrients.netCarbs', {
+                                  context: 'short',
                                   defaultValue: 'Net Carbs',
                                 })
                               : label;
@@ -993,6 +1211,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                               color={color}
                               overfillColor={progressTrackOverfillColor}
                               unit={unit}
+                              note={
+                                nutrientKey === 'protein' ||
+                                nutrientKey === 'carbs' ||
+                                nutrientKey === 'fat'
+                                  ? fromExerciseNote(
+                                      summary.exerciseMacroAdded?.[nutrientKey],
+                                      t
+                                    )
+                                  : undefined
+                              }
                             />
                           );
                         })}
@@ -1150,7 +1378,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                         style={{ marginLeft: 2 }}
                       />
                     </Pressable>
-                    {visibleTrends.length > 0 && (
+                    {(visibleTrends.length > 0 ||
+                      pinnedCustomReports.length > 0) && (
                       <SegmentedControl
                         segments={RANGE_SEGMENTS(t)}
                         activeKey={trendsRange}
@@ -1176,9 +1405,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       weightTrendOptions={weightTrendOptions}
                       calorieGoals={trends.calories.calorieGoals}
                       visibleTrends={visibleTrends}
+                      customReports={pinnedCustomReports}
                       activePage={chartPage}
                       onPageSelected={setChartPage}
                     />
+                    <WeightPlateauCard enabled={isConnected} />
                   </View>
                 ) : null;
               case 'trainingLoad':
@@ -1204,6 +1435,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   <OralCareCard
                     key="oralCare"
                     navigation={navigation}
+                    selectedDate={selectedDate}
+                  />
+                ) : null;
+              case 'routines':
+                return routinesCardShown && hasDashboardRoutines ? (
+                  <RoutinesCard
+                    key="routines"
+                    variant="card"
                     selectedDate={selectedDate}
                   />
                 ) : null;
@@ -1246,6 +1485,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             own queries, so it needs nothing from the rendered state. */}
         <HydrationReminderReconciler />
         {renderedContent}
+        <ActionSheet
+          ref={familySheetRef}
+          title={t('dashboard.chooseProfile', {
+            defaultValue: 'Choose dashboard',
+          })}
+          items={familySheetItems}
+        />
         <CalendarSheet
           ref={calendarRef}
           selectedDate={selectedDate}
@@ -1265,16 +1511,35 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     <View className="flex-1 bg-background">
       <HydrationReminderReconciler />
       {!isConnectionLoading && (isConnected || isOffline) ? (
-        <DateNavigator
-          title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
-          selectedDate={selectedDate}
-          onPreviousDay={goToPreviousDay}
-          onNextDay={goToNextDay}
-          onToday={goToToday}
-          onDatePress={openCalendar}
-        />
+        <HideableHeader>
+          <DateNavigator
+            skipTopInset
+            title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
+            selectedDate={selectedDate}
+            onPreviousDay={goToPreviousDay}
+            onNextDay={goToNextDay}
+            onToday={goToToday}
+            onDatePress={openCalendar}
+            action={
+              hasFamilyUsers
+                ? {
+                    icon: 'people',
+                    accessibilityLabel: familyToggleLabel,
+                    onPress: toggleFamilyDashboard,
+                  }
+                : undefined
+            }
+          />
+        </HideableHeader>
       ) : null}
       {renderedContent}
+      <ActionSheet
+        ref={familySheetRef}
+        title={t('dashboard.chooseProfile', {
+          defaultValue: 'Choose dashboard',
+        })}
+        items={familySheetItems}
+      />
       <CalendarSheet
         ref={calendarRef}
         selectedDate={selectedDate}

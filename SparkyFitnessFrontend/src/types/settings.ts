@@ -47,6 +47,10 @@ export interface WaterContainer {
   linked_variant_serving_size?: number | string | null;
   linked_variant_serving_unit?: string | null;
   linked_meal_type_name?: string | null;
+  /** Saved meal one press logs (#2898); never set with linked_food_id. */
+  linked_meal_id?: string | null;
+  linked_meal_name?: string | null;
+  linked_meal_serving_unit?: string | null;
   is_quick_add?: boolean;
   sort_order?: number;
 }
@@ -57,7 +61,7 @@ export interface FamilyAccess {
   owner_email?: string; // Added owner_email
   owner_full_name?: string | null; // Added owner_full_name
   family_email: string;
-  family_user_id: string;
+  family_user_id: string | null;
   family_user_email?: string; // Added family_user_email
   family_full_name?: string | null; // Added family_full_name
   access_permissions: {
@@ -72,6 +76,8 @@ export interface FamilyAccess {
   };
   access_end_date: string | null;
   is_active: boolean;
+  /** Parent and child rows of a child account; managed there, not here. */
+  is_parent_link?: boolean;
   status: string;
   created_at: string;
 }
@@ -86,6 +92,10 @@ export interface Profile {
   gender: string | null;
   menstruation_status?: MenstruationStatus | null;
   target_weight?: string | number | null;
+  /** NUMERIC(4,1) percent, so it arrives as a string. */
+  target_body_fat_percentage?: string | number | null;
+  /** YYYY-MM-DD day to reach the goal weight, when set. */
+  target_weight_date?: string | null;
 }
 
 export interface ProfileFormState {

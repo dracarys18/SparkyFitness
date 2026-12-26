@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Sparkles } from 'lucide-react';
 import { AccordionContent, AccordionTrigger } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
+import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 import {
   useCheckInNow,
   useResetTodayCheckin,
@@ -28,6 +30,7 @@ export const CoachSettings = () => {
   const { data, isLoading, isError, refetch } = useCoachSettings();
   const checkIn = useCheckInNow();
   const resetToday = useResetTodayCheckin();
+  const [confirmReset, setConfirmReset] = useState(false);
   const { openChat } = useChatbotVisibility();
 
   return (
@@ -84,7 +87,10 @@ export const CoachSettings = () => {
               key={`${data.profile.checkin_times.join()}|${data.profile.paused_until}`}
               profile={data.profile}
             />
-            <section className="space-y-2 rounded-lg border p-4">
+            <section
+              id="coach-check-in-now"
+              className="space-y-2 rounded-lg border p-4"
+            >
               <div className="flex items-center gap-1.5">
                 <h3 className="text-sm font-semibold">
                   {t('coaches.checkInNow.title', 'Check in now')}
@@ -121,9 +127,9 @@ export const CoachSettings = () => {
                 <Button
                   variant="outline"
                   disabled={resetToday.isPending}
-                  onClick={() => resetToday.mutate()}
+                  onClick={() => setConfirmReset(true)}
                 >
-                  {t('coaches.checkInNow.resetToday', "Reset today's count")}
+                  {t('coaches.checkInNow.resetToday', "Clear today's messages")}
                 </Button>
                 <Button variant="ghost" onClick={() => openChat()}>
                   {t('coaches.checkInNow.openChat', 'Open chat')}
@@ -144,6 +150,24 @@ export const CoachSettings = () => {
                 </p>
               )}
             </section>
+            <ConfirmationDialog
+              open={confirmReset}
+              onOpenChange={setConfirmReset}
+              variant="destructive"
+              title={t(
+                'coaches.checkInNow.resetConfirmTitle',
+                "Clear today's coach messages?"
+              )}
+              description={t(
+                'coaches.checkInNow.resetConfirmDescription',
+                "Today's coach messages are removed from the chat, with any suggestion or question in them, and today's count starts again from zero. Changes you already applied stay."
+              )}
+              confirmLabel={t('coaches.checkInNow.resetConfirm', 'Clear')}
+              onConfirm={() => {
+                setConfirmReset(false);
+                resetToday.mutate();
+              }}
+            />
             <CoachList coaches={data.coaches} />
             <CoachKnowledgePanel />
           </>

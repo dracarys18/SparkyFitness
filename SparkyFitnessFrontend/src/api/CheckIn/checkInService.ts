@@ -2,6 +2,7 @@ import { apiCall } from '@/api/api';
 import {
   CheckInMeasurementsResponse,
   checkInMeasurementsResponseSchema,
+  firstMeasurementDayResponseSchema,
   UpdateCheckInMeasurementsRequest,
   CustomCategoriesResponse,
   customCategoriesResponseSchema,
@@ -34,6 +35,14 @@ export const fetchRecentCustomMeasurements = async (): Promise<
     params: { limit: 20, orderBy: 'entry_timestamp.desc' },
   });
   return z.array(customMeasurementsResponseSchema).parse(response);
+};
+
+/** The earliest day with a check-in or custom measurement, or null. */
+export const fetchFirstMeasurementDay = async (): Promise<string | null> => {
+  const response = await apiCall('/measurements/first-measurement-day', {
+    method: 'GET',
+  });
+  return firstMeasurementDayResponseSchema.parse(response).day;
 };
 
 export const fetchRecentStandardMeasurements = async (
@@ -76,11 +85,13 @@ export const updateCheckInMeasurementField = async (payload: {
  * loadCheckInMeasurementsForDate.
  */
 export const loadLatestCheckInMeasurements = async (
-  selectedDate: string
+  selectedDate: string,
+  options?: { suppressErrorToast?: boolean }
 ): Promise<CheckInMeasurementsResponse | null> => {
   const response = await apiCall(`/measurements/check-in/${selectedDate}`, {
     method: 'GET',
     suppress404Toast: true,
+    ...options,
   });
   // if there are no entries the backend returns an empty object
   if (!response || Object.keys(response).length === 0) {

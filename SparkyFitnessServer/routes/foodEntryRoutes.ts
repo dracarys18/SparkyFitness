@@ -12,11 +12,13 @@ import {
   CopyReviewedFoodEntriesToUserBodySchema,
   CopySelectedFoodEntriesToUserBodySchema,
   clientRequestIdSchema,
+  isDayString,
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
   moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
+  FOOD_DIARY_IMPORT_MAX_ROWS,
 } from '@workspace/shared';
 import {
   uploadImages,
@@ -162,8 +164,18 @@ router.get(
  *             properties:
  *               entries:
  *                 type: array
+ *                 maxItems: 5000
  *                 items:
  *                   type: object
+ *               row_indexes:
+ *                 type: array
+ *                 description: >
+ *                   Optional. Each entry's place in the whole file when a
+ *                   large file is sent in several requests; one whole number
+ *                   per entry.
+ *                 items:
+ *                   type: integer
+ *                   minimum: 0
  *               scope:
  *                 type: object
  *                 properties:
@@ -175,22 +187,52 @@ router.get(
  *       200:
  *         description: Per-row import results (processed/errors/skipped).
  *       400:
- *         description: Entries are required.
+ *         description: Entries are required, more than 5000 were sent, or row_indexes does not match them.
  */
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
   // req.body is undefined for a non-JSON content-type; default to {} so a
   // malformed request hits the 400 below instead of a raw destructure 500.
-  const { entries, scope, overrideNutrition } = req.body ?? {};
+  const { entries, scope, overrideNutrition, nutritionBasis, row_indexes } =
+    req.body ?? {};
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
+  if (entries.length > FOOD_DIARY_IMPORT_MAX_ROWS) {
+    return res.status(400).json({
+      error: `Too many entries in one request (maximum ${FOOD_DIARY_IMPORT_MAX_ROWS}).`,
+    });
+  }
+  // A file sent in several requests passes each row's place in the whole
+  // file, so a row is saved under the same identity as in one request.
+  let rowIndexes: number[] | undefined;
+  if (row_indexes !== undefined) {
+    if (
+      !Array.isArray(row_indexes) ||
+      row_indexes.length !== entries.length ||
+      !row_indexes.every(
+        (value: unknown) =>
+          typeof value === 'number' && Number.isInteger(value) && value >= 0
+      ) ||
+      new Set(row_indexes).size !== row_indexes.length
+    ) {
+      return res.status(400).json({
+        error:
+          'row_indexes must list one different whole number (0 or more) per entry.',
+      });
+    }
+    rowIndexes = row_indexes;
+  }
+  const normalizedBasis =
+    nutritionBasis === 'per_serving' ? 'per_serving' : 'per_portion';
   try {
     const result = await foodEntryService.importFoodDiaryEntriesInBulk(
       req.userId,
       req.authenticatedUserId || req.userId,
       entries,
       scope || {},
-      overrideNutrition === true
+      overrideNutrition === true,
+      normalizedBasis,
+      rowIndexes
     );
     res.status(200).json(result);
   } catch (error) {
@@ -283,78 +325,6 @@ router.post(
       );
       clearUserTdeeCache(targetUserId);
       res.status(201).json(newEntry);
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
- * /food-entries/copy:
- *   post:
- *     summary: Copy food entries from one meal to another
- *     tags: [Nutrition & Meals]
- *     description: Copies all food entries from a source meal on a specific date to a target meal on another date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - sourceDate
- *               - sourceMealType
- *               - targetDate
- *               - targetMealType
- *             properties:
- *               sourceDate:
- *                 type: string
- *                 format: date
- *               sourceMealType:
- *                 type: string
- *               targetDate:
- *                 type: string
- *                 format: date
- *               targetMealType:
- *                 type: string
- *     responses:
- *       201:
- *         description: The food entries were copied successfully.
- *       400:
- *         description: Invalid request body.
- *       403:
- *         description: User does not have permission to copy food entries.
- */
-router.post(
-  '/copy',
-  authenticate,
-  checkPermissionMiddleware('diary'), // Add permission check
-  async (req, res, next) => {
-    try {
-      const { sourceDate, sourceMealType, targetDate, targetMealType } =
-        req.body;
-      if (!sourceDate || !sourceMealType || !targetDate || !targetMealType) {
-        return res.status(400).json({
-          error:
-            'sourceDate, sourceMealType, targetDate, and targetMealType are required.',
-        });
-      }
-      const copiedEntries = await foodEntryService.copyFoodEntries(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        sourceDate,
-        sourceMealType,
-        targetDate,
-        targetMealType
-      );
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       if (error.message.startsWith('Forbidden')) {
@@ -847,173 +817,6 @@ router.post(
 );
 /**
  * @swagger
- * /food-entries/copy-yesterday:
- *   post:
- *     summary: Copy food entries from yesterday's meal
- *     tags: [Nutrition & Meals]
- *     description: Copies all food entries from a specific meal on the previous day to the same meal on a target date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - mealType
- *               - targetDate
- *             properties:
- *               mealType:
- *                 type: string
- *               targetDate:
- *                 type: string
- *                 format: date
- *     responses:
- *       201:
- *         description: The food entries were copied successfully.
- *       400:
- *         description: Invalid request body.
- *       403:
- *         description: User does not have permission to copy food entries.
- */
-router.post(
-  '/copy-yesterday',
-  authenticate,
-  checkPermissionMiddleware('diary'), // Add permission check
-  async (req, res, next) => {
-    try {
-      const { mealType, targetDate } = req.body;
-      if (!mealType || !targetDate) {
-        return res
-          .status(400)
-          .json({ error: 'mealType and targetDate are required.' });
-      }
-      const copiedEntries = await foodEntryService.copyFoodEntriesFromYesterday(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        mealType,
-        targetDate
-      );
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
- * /food-entries/copy-all:
- *   post:
- *     summary: Copy all food entries from one day to another
- *     tags: [Nutrition & Meals]
- *     description: Copies every food entry across all meal slots from a source date to a target date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - sourceDate
- *               - targetDate
- *             properties:
- *               sourceDate:
- *                 type: string
- *                 format: date
- *               targetDate:
- *                 type: string
- *                 format: date
- *     responses:
- *       201:
- *         description: All food entries were copied successfully.
- *       400:
- *         description: sourceDate and targetDate are required.
- *       403:
- *         description: User does not have permission.
- */
-router.post(
-  '/copy-all',
-  authenticate,
-  checkPermissionMiddleware('diary'),
-  async (req, res, next) => {
-    try {
-      const { sourceDate, targetDate } = req.body;
-      if (!sourceDate || !targetDate) {
-        return res
-          .status(400)
-          .json({ error: 'sourceDate and targetDate are required.' });
-      }
-      const copiedEntries = await foodEntryService.copyAllFoodEntries(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        sourceDate,
-        targetDate
-      );
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
- * /food-entries/copy-all-yesterday:
- *   post:
- *     summary: Copy all food entries from yesterday
- *     tags: [Nutrition & Meals]
- *     description: Copies every food entry from the previous day to a target date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - targetDate
- *             properties:
- *               targetDate:
- *                 type: string
- *                 format: date
- *     responses:
- *       201:
- *         description: All food entries were copied successfully.
- *       400:
- *         description: targetDate is required.
- */
-router.post(
-  '/copy-all-yesterday',
-  authenticate,
-  checkPermissionMiddleware('diary'),
-  async (req, res, next) => {
-    try {
-      const { targetDate } = req.body;
-      if (!targetDate) {
-        return res.status(400).json({ error: 'targetDate is required.' });
-      }
-      const copiedEntries =
-        await foodEntryService.copyAllFoodEntriesFromYesterday(
-          req.userId,
-
-          req.originalUserId || req.userId,
-          targetDate
-        );
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
  * /food-entries/{id}:
  *   put:
  *     summary: Update a food entry
@@ -1057,6 +860,15 @@ router.put(
       return res.status(400).json({ error: 'Food entry ID is required.' });
     }
     if (
+      req.body.entry_date !== undefined &&
+      (typeof req.body.entry_date !== 'string' ||
+        !isDayString(req.body.entry_date))
+    ) {
+      return res.status(400).json({
+        error: 'entry_date must be a valid YYYY-MM-DD date.',
+      });
+    }
+    if (
       req.body.entry_time !== null &&
       req.body.entry_time !== undefined &&
       !isEntryTimeString(req.body.entry_time)
@@ -1073,13 +885,26 @@ router.put(
         error: 'cooked_quantity must be a positive number or null.',
       });
     }
+    const snapshotSensitiveKeys = [
+      'quantity',
+      'unit',
+      'variant_id',
+      'food_id',
+      'meal_type_id',
+      'entry_date',
+      'cooked_quantity',
+    ];
+    const hasSnapshotEdit = snapshotSensitiveKeys.some(
+      (k) => req.body[k] !== undefined
+    );
     try {
       const updatedEntry = await foodEntryService.updateFoodEntry(
         req.userId,
 
         req.originalUserId || req.userId,
         id,
-        req.body
+        req.body,
+        hasSnapshotEdit ? undefined : { preserveSnapshot: true }
       );
       clearUserTdeeCache(req.userId);
       res.status(200).json(updatedEntry);

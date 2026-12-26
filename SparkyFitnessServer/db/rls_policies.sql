@@ -24,6 +24,7 @@ BEGIN
   FOR table_name IN SELECT unnest(ARRAY[
     'ai_service_settings',
     'check_in_measurements',
+    'check_in_measurement_sources',
     'check_in_photos',
     'custom_categories',
     'custom_measurements',
@@ -40,9 +41,15 @@ BEGIN
     'family_access',
     'food_entries',
     'food_entry_meals',
+    'meal_copy_operations',
+    'measurement_sources_seen',
     'food_favorites',
+    'food_source_sync_jobs',
+    'food_source_sync_job_items',
     'food_variants',
     'foods',
+    'garmin_water_pushes',
+    'garmin_weight_pushes',
     'goal_presets',
     'intervals_nutrition_pushes',
     'meal_foods',
@@ -57,11 +64,15 @@ BEGIN
     'run_programs',
     'run_goals',
     'shoes',
+    'bikes',
+    'bike_components',
     'plate_inventories',
     'gym_machines',
     'custom_reports',
+    'user_webhooks',
     'lab_report_scan_jobs',
     'action_tags',
+    'shopping_list_items',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -79,6 +90,13 @@ BEGIN
     'user_coaches',
     'coach_nudges',
     'admin_activity_logs',
+    'account_invites',
+    'child_accounts',
+    'child_account_parents',
+    'account_recovery_codes',
+    'account_recovery_contacts',
+    'account_recovery_requests',
+    'account_security_events',
     'api_key',
     'jwks',
     'oauth_client',
@@ -99,6 +117,11 @@ BEGIN
     'user_water_containers',
     'water_intake',
     'water_intake_entries',
+    'daily_completeness_status',
+    'journal_entries',
+    'journal_entry_photos',
+    'journal_user_settings',
+    'custom_food_source_config',
     'weekly_goal_plans',
     'workout_plan_assignment_sets',
     'workout_plan_template_assignments',
@@ -394,7 +417,6 @@ AS $function$
         AND fa.is_active = true
         AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
         AND (
-          (fa.access_permissions->>'can_view_reports')::boolean = true OR
           EXISTS (
             SELECT 1 FROM unnest(perms) p
             WHERE (fa.access_permissions ->> p)::boolean = true
@@ -512,12 +534,40 @@ AS $function$
                   WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.food_favorites fav
                   WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.shopping_list_items sl
+                  WHERE sl.food_id = f.id AND sl.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.action_tags tag
                   WHERE tag.action->>'type' = 'food'
                     AND lower(tag.action->>'food_id') = f.id::text
                     AND tag.user_id <> f.user_id)
     )
   ORDER BY f.id;
+$function$;
+
+-- Exercises: which of these exercises, all owned by the current profile, does
+-- another account still use (a family member logged one in their own diary,
+-- or put it in their own workout preset or plan)? merge_exercises refuses to
+-- merge such an exercise. SECURITY DEFINER for the same reason as
+-- foods_used_by_other_accounts; it only answers for the caller's own
+-- exercises and returns ids only.
+CREATE OR REPLACE FUNCTION public.exercises_used_by_other_accounts(p_exercise_ids uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT x.id FROM public.exercises x
+  WHERE x.id = ANY(p_exercise_ids)
+    AND x.user_id = current_user_id()
+    AND (
+      EXISTS (SELECT 1 FROM public.exercise_entries e
+               WHERE e.exercise_id = x.id AND e.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.workout_preset_exercises wpe
+                   JOIN public.workout_presets wp ON wp.id = wpe.workout_preset_id
+                  WHERE wpe.exercise_id = x.id AND wp.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.workout_plan_template_assignments a
+                   JOIN public.workout_plan_templates t ON t.id = a.template_id
+                  WHERE a.exercise_id = x.id AND t.user_id <> x.user_id)
+    )
+  ORDER BY x.id;
 $function$;
 
 -- Step 4: Define generic policy creation functions.
@@ -732,6 +782,7 @@ CREATE POLICY modify_policy ON public.profiles FOR ALL TO PUBLIC USING (authenti
 -- calorie_cycling_mode and calorie_cycling_offsets inherit the existing preference read/write rules.
 -- use_move_ring_active_calories inherits the existing preference read/write rules.
 -- default_temperature_unit inherits the existing preference read/write rules.
+-- running_critical_power_watts inherits the existing preference read/write rules.
 -- oral_care_daily_target and oral_care_target_seconds inherit the existing preference read/write rules.
 -- bac_distribution_formula, bac_elimination_rate and bac_display_unit inherit the existing preference read/write rules.
 -- feature_choices (optional features per platform, #3487) inherits the existing preference read/write rules.
@@ -788,17 +839,124 @@ WITH CHECK (admin_user_id = current_user_id() AND is_admin());
 
 -- Diary access tables
 SELECT create_checkin_policy('check_in_measurements');
+SELECT create_checkin_policy('check_in_measurement_sources');
+-- Sources available to rank: only the owner ranks them, so only the owner reads
+-- them. A synced body measurement (check-in) and a synced Active Calories total
+-- (diary) both add to it, so a delegate who may write either may add a source.
+CREATE POLICY select_policy ON public.measurement_sources_seen FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
+CREATE POLICY insert_policy ON public.measurement_sources_seen FOR INSERT TO PUBLIC
+WITH CHECK (has_diary_access(user_id) OR has_family_access(user_id, 'can_manage_checkin'));
 SELECT create_checkin_policy('check_in_photos');
 -- Custom categories/measurements are surfaced through the check-in feature and
 -- every /measurements route is guarded by checkPermissionMiddleware('checkin'),
 -- so their RLS must use the check-in policy. The previous diary policy required
 -- can_manage_diary to write, which blocked check-in delegates (e.g. the GLP-1
 -- daily check-in) from saving even though the route allowed them.
+--
+-- Synced reproductive categories (menstruation_flow, menstruation_period,
+-- ovulation_test, cervical_mucus, intermenstrual_bleeding) belong to the
+-- Cycle & Pregnancy hub (Tier 1 — owner-only) and are never shared or
+-- delegated, matching symptom_entries (source = 'cycle').
+CREATE OR REPLACE FUNCTION is_owner_only_custom_category(category_uuid uuid) RETURNS bool
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $function$
+  -- Fail closed (true) if the category row is missing so orphaned measurements
+  -- remain owner-only rather than becoming visible to delegates.
+  SELECT COALESCE(
+    (
+      SELECT c.name IN (
+        'menstruation_flow',
+        'menstruation_period',
+        'ovulation_test',
+        'cervical_mucus',
+        'intermenstrual_bleeding'
+      )
+      FROM public.custom_categories c
+      WHERE c.id = category_uuid
+    ),
+    true
+  );
+$function$;
+
 SELECT create_checkin_policy('custom_categories');
+DROP POLICY IF EXISTS select_policy ON public.custom_categories;
+DROP POLICY IF EXISTS modify_policy ON public.custom_categories;
+CREATE POLICY select_policy ON public.custom_categories FOR SELECT TO PUBLIC
+USING (
+  has_checkin_read_access(user_id)
+  AND (
+    name NOT IN (
+      'menstruation_flow',
+      'menstruation_period',
+      'ovulation_test',
+      'cervical_mucus',
+      'intermenstrual_bleeding'
+    )
+    OR authenticated_user_id() = user_id
+  )
+);
+CREATE POLICY modify_policy ON public.custom_categories FOR ALL TO PUBLIC
+USING (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    name NOT IN (
+      'menstruation_flow',
+      'menstruation_period',
+      'ovulation_test',
+      'cervical_mucus',
+      'intermenstrual_bleeding'
+    )
+    OR authenticated_user_id() = user_id
+  )
+)
+WITH CHECK (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    name NOT IN (
+      'menstruation_flow',
+      'menstruation_period',
+      'ovulation_test',
+      'cervical_mucus',
+      'intermenstrual_bleeding'
+    )
+    OR authenticated_user_id() = user_id
+  )
+);
+
 SELECT create_checkin_policy('custom_measurements');
+DROP POLICY IF EXISTS select_policy ON public.custom_measurements;
+DROP POLICY IF EXISTS modify_policy ON public.custom_measurements;
+CREATE POLICY select_policy ON public.custom_measurements FOR SELECT TO PUBLIC
+USING (
+  has_checkin_read_access(user_id)
+  AND (
+    authenticated_user_id() = user_id
+    OR NOT is_owner_only_custom_category(category_id)
+  )
+);
+CREATE POLICY modify_policy ON public.custom_measurements FOR ALL TO PUBLIC
+USING (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    authenticated_user_id() = user_id
+    OR NOT is_owner_only_custom_category(category_id)
+  )
+)
+WITH CHECK (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    authenticated_user_id() = user_id
+    OR NOT is_owner_only_custom_category(category_id)
+  )
+);
 SELECT create_diary_policy('exercise_entries');
 -- Running shoes belong to the exercise diary, so diary delegates manage them.
 SELECT create_diary_policy('shoes');
+-- Bikes and their components are the same kind of equipment: diary delegates manage them.
+SELECT create_diary_policy('bikes');
+SELECT create_diary_policy('bike_components');
 -- Plate inventories are the person's own gear: owner-only, no delegates.
 SELECT create_owner_policy('plate_inventories');
 -- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
@@ -806,10 +964,15 @@ SELECT create_owner_policy('plate_inventories');
 SELECT create_diary_policy('gym_machines');
 -- Saved report definitions are the person's own: owner-only, no delegates.
 SELECT create_owner_policy('custom_reports');
+SELECT create_owner_policy('user_webhooks');
 SELECT create_owner_policy('lab_report_scan_jobs');
+-- Bulk food source sync jobs belong to the person who started them: owner-only.
+SELECT create_owner_policy('food_source_sync_jobs');
+SELECT create_owner_policy('food_source_sync_job_items');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
+SELECT create_owner_policy('shopping_list_items');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (
@@ -849,10 +1012,28 @@ WITH CHECK (
   )
 );
 SELECT create_diary_policy('food_entry_meals');
+SELECT create_diary_policy('meal_copy_operations');
 SELECT create_checkin_policy('sleep_entries');
 SELECT create_checkin_policy('sleep_entry_stages');
 SELECT create_diary_policy('water_intake');
 SELECT create_diary_policy('water_intake_entries');
+-- Daily completeness markers (#2503) follow diary access.
+SELECT create_diary_policy('daily_completeness_status');
+-- Journal notes, pictures, and reflection prompts (#4033) are personal:
+-- owner-only, never delegated, even with Manage Diary or View Reports.
+SELECT create_owner_policy('journal_entries');
+SELECT create_owner_policy('journal_entry_photos');
+SELECT create_owner_policy('journal_user_settings');
+
+-- Admin-only instance-wide custom food source config (#2455). No user row is
+-- exposed to non-admins; only the owner pool and admins may read or change it.
+DROP POLICY IF EXISTS admin_only_select ON public.custom_food_source_config;
+DROP POLICY IF EXISTS admin_only_modify ON public.custom_food_source_config;
+CREATE POLICY admin_only_select ON public.custom_food_source_config FOR SELECT TO PUBLIC
+USING (is_admin());
+CREATE POLICY admin_only_modify ON public.custom_food_source_config FOR ALL TO PUBLIC
+USING (is_admin())
+WITH CHECK (is_admin());
 
 -- Library access tables
 SELECT create_library_policy('exercises', 'shared_with_public', ARRAY['can_view_exercise_library', 'can_manage_diary']);
@@ -896,6 +1077,10 @@ SELECT create_owner_policy('recipe_food_mappings');
 SELECT create_owner_policy('routes');
 -- Intervals.icu nutrition push log: owner-only, never shared.
 SELECT create_owner_policy('intervals_nutrition_pushes');
+-- Garmin weight push log: owner-only, never shared.
+SELECT create_owner_policy('garmin_weight_pushes');
+-- Garmin water push log: owner-only, never shared.
+SELECT create_owner_policy('garmin_water_pushes');
 
 -- User-defined mood tags. Mood is check-in data (mood_entries uses the check-in
 -- policy), and custom check-in definitions like custom_categories are shared with
@@ -989,11 +1174,40 @@ USING (
 
 CREATE POLICY select_policy ON public.family_access FOR SELECT TO PUBLIC
 USING (authenticated_user_id() = owner_user_id OR authenticated_user_id() = family_user_id);
+-- Parent links are written only by the server. A child under 18 cannot start or
+-- widen a share; they can switch one off or delete it.
 CREATE POLICY insert_policy ON public.family_access FOR INSERT TO PUBLIC
-WITH CHECK (authenticated_user_id() = owner_user_id);
-CREATE POLICY modify_policy ON public.family_access FOR ALL TO PUBLIC
-USING (authenticated_user_id() = owner_user_id)
-WITH CHECK (authenticated_user_id() = owner_user_id);
+WITH CHECK (
+  authenticated_user_id() = owner_user_id
+  AND NOT is_parent_link
+  AND NOT is_restricted_child(owner_user_id)
+);
+CREATE POLICY update_policy ON public.family_access FOR UPDATE TO PUBLIC
+USING (authenticated_user_id() = owner_user_id AND NOT is_parent_link)
+WITH CHECK (
+  authenticated_user_id() = owner_user_id
+  AND NOT is_parent_link
+  AND (NOT is_active OR NOT is_restricted_child(owner_user_id))
+);
+CREATE POLICY delete_policy ON public.family_access FOR DELETE TO PUBLIC
+USING (authenticated_user_id() = owner_user_id AND NOT is_parent_link);
+
+-- Account management (#3006): read your own rows. Every write goes through the
+-- server after its own checks, so there is no write policy.
+CREATE POLICY admin_only_select ON public.account_invites FOR SELECT TO PUBLIC
+USING (is_admin());
+CREATE POLICY select_policy ON public.child_accounts FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = child_user_id);
+CREATE POLICY select_policy ON public.child_account_parents FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = child_user_id OR authenticated_user_id() = parent_user_id);
+CREATE POLICY select_policy ON public.account_recovery_codes FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
+CREATE POLICY select_policy ON public.account_recovery_contacts FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id OR authenticated_user_id() = contact_user_id);
+CREATE POLICY select_policy ON public.account_recovery_requests FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id OR authenticated_user_id() = contact_user_id);
+CREATE POLICY select_policy ON public.account_security_events FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
 
 CREATE POLICY select_policy ON public.food_entries FOR SELECT TO PUBLIC
 USING (has_diary_read_access(user_id));

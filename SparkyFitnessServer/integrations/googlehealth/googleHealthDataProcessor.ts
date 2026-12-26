@@ -268,7 +268,8 @@ async function processGoogleSteps(
       userId,
       createdByUserId,
       steps,
-      entryDate
+      entryDate,
+      'Google Health'
     );
     log(
       'info',
@@ -306,7 +307,8 @@ async function processGoogleWeight(
       userId,
       createdByUserId,
       entryDate,
-      { weight: weightKg }
+      { weight: weightKg },
+      'Google Health'
     );
     log(
       'info',
@@ -444,7 +446,8 @@ async function processGoogleProfile(
     userId,
     createdByUserId,
     syncDate,
-    { height: heightCm }
+    { height: heightCm },
+    'Google Health'
   );
   log(
     'info',
@@ -783,9 +786,9 @@ async function processGoogleSleep(
           LIGHT: 'light',
           DEEP: 'deep',
           REM: 'rem',
-          UNKNOWN: 'light',
         };
-        const stageType = stageTypeMap[stage.type as string] || 'light';
+        // Sleep Google Health did not stage is `asleep`, never light (#4126).
+        const stageType = stageTypeMap[stage.type as string] || 'asleep';
         await sleepRepository.upsertSleepStageEvent(
           userId,
           result.id,
@@ -953,7 +956,8 @@ async function processGoogleBodyFat(
       userId,
       createdByUserId,
       entryDate,
-      { body_fat_percentage: bodyFatPct }
+      { body_fat_percentage: bodyFatPct },
+      'Google Health'
     );
     log(
       'info',

@@ -43,6 +43,8 @@ export const reportKeys = {
       endDate,
       { userId, equipment, muscle, exercise },
     ] as const,
+  bestEfforts: (userId?: string) =>
+    ['reports', 'bestEfforts', { userId }] as const,
   trainingConsistency: (userId?: string, modality = 'all') =>
     ['reports', 'trainingConsistency', { userId, modality }] as const,
   strengthVolume: (userId?: string, weekStart?: string) =>
@@ -53,10 +55,14 @@ export const reportKeys = {
   fitnessFatigueAll: ['reports', 'fitnessFatigue'] as const,
   dailyScores: (date: string, userId?: string) =>
     ['reports', 'dailyScores', date, { userId }] as const,
+  dailyScoresRange: (start: string, end: string, userId?: string) =>
+    ['reports', 'dailyScores', 'range', start, end, { userId }] as const,
   fitnessFatigue: (userId?: string) =>
     ['reports', 'fitnessFatigue', { userId }] as const,
   runEstimates: (userId?: string) =>
     ['reports', 'runEstimates', { userId }] as const,
+  yearInReview: (year: number, userId?: string) =>
+    ['reports', 'yearInReview', year, { userId }] as const,
   alcoholWeek: (date: string, userId?: string) =>
     ['reports', 'alcoholWeek', date, { userId }] as const,
   hydrationNutritionRange: (

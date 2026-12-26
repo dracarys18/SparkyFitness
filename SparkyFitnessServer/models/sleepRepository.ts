@@ -7,22 +7,8 @@ import {
   scoredStageRemaindersOutsideWindow,
 } from '../utils/sleepStageAggregates.js';
 
-/**
- * Orders sleep rows so `DISTINCT ON (entry_date)` keeps each day's main sleep:
- * the longest record, the earlier bedtime on a tie. A day can hold several
- * rows (one per source, and a nap beside the night), so a per-day sleep value
- * read this way never counts a night two sources recorded twice, nor a nap as
- * the night.
- *
- * This is deliberately not the reports' `keepMostDetailedSleepEntries` rule.
- * One value per day has to pick the night over a nap from another source,
- * which ranking by detail could get wrong (a staged nap over an unstaged
- * night). So when the same night's more detailed record is the shorter one,
- * these per-day values can differ from the report's by up to the 20% that rule
- * allows.
- */
-export const MAIN_SLEEP_ORDER_SQL =
-  'entry_date, duration_in_seconds DESC, bedtime ASC, id';
+/** The day's main sleep order (#4126); see `utils/mainSleepOrderSql.ts`. */
+export { MAIN_SLEEP_ORDER_SQL } from '../utils/mainSleepOrderSql.js';
 
 export interface SleepEntryUpsertInput {
   id?: string;
@@ -78,6 +64,11 @@ export interface SleepEntryUpsertOptions {
   // rescores once itself afterwards (processSleepEntry, through its aggregate
   // update) turns this off to avoid scoring the same night twice.
   rescore?: boolean;
+  // When true, the write is always a new session of its night and source,
+  // never matched to a stored one. For a source that clears a night before
+  // storing it again and knows a record is separate, such as a Garmin nap,
+  // which can end less than the 4-hour match window from the night.
+  newSession?: boolean;
 }
 
 /** The totals `updateSleepEntryAggregates` stores, worked out from a night's stages. */
@@ -92,31 +83,8 @@ export interface SleepAggregatesInput {
   awake_sleep_seconds: number;
 }
 
-/**
- * Finds the stored entry a write for this session belongs to: same night and
- * source, and no more than the stage cluster gap (4 hours) apart, so a re-sync
- * or a partial fragment of a night updates it while a nap gets its own entry
- * (#3240). The closest one wins when several qualify. Without times on either
- * side the night and source alone decide, as before.
- *
- * Takes a transaction-scoped lock on the night and source first, so two
- * overlapping writes of one session cannot both insert. Call inside a
- * transaction.
- */
-async function findSameSessionEntryId(
-  client: Awaited<ReturnType<typeof getClient>>,
-  userId: string,
-  entryDate: string,
-  source: string,
-  bedtime: Date | string | null | undefined,
-  wakeTime: Date | string | null | undefined
-): Promise<string | undefined> {
-  await client.query(
-    "SELECT pg_advisory_xact_lock(hashtext('sleep-entry:' || $1 || ':' || $2::date::text || ':' || $3))",
-    [userId, entryDate, source]
-  );
-  const result = await client.query(
-    `SELECT id
+/** Which stored entry a sleep write updates, best match first. */
+const SAME_SESSION_SQL = `SELECT id, duration_in_seconds
      FROM sleep_entries
      WHERE user_id = $1
        AND entry_date = $2
@@ -131,7 +99,43 @@ async function findSameSessionEntryId(
        COALESCE(EXTRACT(EPOCH FROM LEAST(wake_time, $5::timestamptz) - GREATEST(bedtime, $4::timestamptz)), 0) DESC,
        updated_at DESC NULLS LAST,
        id
-     LIMIT 1
+     LIMIT 1`;
+
+/**
+ * Finds the stored entry a write for this session belongs to: same night and
+ * source, and no more than the stage cluster gap (4 hours) apart, so a re-sync
+ * or a partial fragment of a night updates it while a nap gets its own entry
+ * (#3240). The closest one wins when several qualify. Without times on either
+ * side the night and source alone decide, as before.
+ *
+ * Takes a transaction-scoped lock on the night and source first, so two
+ * overlapping writes of one session cannot both insert. Call inside a
+ * transaction.
+ */
+/** The transaction-scoped lock on one night and source that every session write takes. */
+async function lockSleepNight(
+  client: Awaited<ReturnType<typeof getClient>>,
+  userId: string,
+  entryDate: string,
+  source: string
+): Promise<void> {
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtext('sleep-entry:' || $1 || ':' || $2::date::text || ':' || $3))",
+    [userId, entryDate, source]
+  );
+}
+
+async function findSameSessionEntryId(
+  client: Awaited<ReturnType<typeof getClient>>,
+  userId: string,
+  entryDate: string,
+  source: string,
+  bedtime: Date | string | null | undefined,
+  wakeTime: Date | string | null | undefined
+): Promise<string | undefined> {
+  await lockSleepNight(client, userId, entryDate, source);
+  const result = await client.query(
+    `${SAME_SESSION_SQL}
      FOR UPDATE`,
     [
       userId,
@@ -143,6 +147,32 @@ async function findSameSessionEntryId(
     ]
   );
   return result.rows[0]?.id;
+}
+
+/** The entry a write for this session would update, without locking it. */
+async function findSameSessionEntry(
+  userId: string,
+  entryDate: string,
+  source: string,
+  bedtime: string,
+  wakeTime: string
+): Promise<
+  { id: string; duration_in_seconds: number | string | null } | undefined
+> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(SAME_SESSION_SQL, [
+      userId,
+      entryDate,
+      source,
+      bedtime,
+      wakeTime,
+      SLEEP_STAGE_CLUSTER_GAP_MS / 1000,
+    ]);
+    return result.rows[0];
+  } finally {
+    client.release();
+  }
 }
 
 async function upsertSleepEntryUnscored(
@@ -183,16 +213,19 @@ async function upsertSleepEntryUnscored(
       record_timezone,
       record_utc_offset_minutes,
     } = sleepEntryData;
-    let sleepEntryId =
-      id ??
-      (await findSameSessionEntryId(
+    let sleepEntryId: string | undefined = id;
+    if (!sleepEntryId && options.newSession) {
+      await lockSleepNight(client, userId, entry_date, source);
+    } else if (!sleepEntryId) {
+      sleepEntryId = await findSameSessionEntryId(
         client,
         userId,
         entry_date,
         source,
         bedtime,
         wake_time
-      ));
+      );
+    }
     const created = !sleepEntryId;
     if (sleepEntryId) {
       // Attempt to update existing entry. The recording-zone columns use
@@ -1380,6 +1413,7 @@ export { deleteSleepEntryIfEmpty };
 export { getSleepEntriesWithAllDetailsByUserIdAndDateRange };
 export { deleteSleepEntriesByEntrySourceAndDate };
 export default {
+  findSameSessionEntry,
   upsertSleepEntry,
   upsertSleepStageEvent,
   mergeSleepStageEvents,

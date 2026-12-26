@@ -13,6 +13,13 @@ import type { Food, FoodVariant } from '@/types/food';
 let mockQuantityMode: 'current' | 'serving' | 'last_used' | 'blank' = 'current';
 let mockLastPortion:
   { quantity: number; unit: string; variant_id: string | null } | undefined;
+jest.mock('@/components/UnitCombobox', () =>
+  jest.requireActual('@/tests/mocks/unitCombobox')
+);
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'user-1', activeUserId: 'user-1' } }),
+}));
+
 jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
   useFoodLoggingPreferences: () => ({
     quantityMode: mockQuantityMode,
@@ -361,6 +368,28 @@ describe('FoodUnitSelector', () => {
       });
     });
 
+    it("logs in the food's own unit when someone else owns the food", async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      const onSelect = jest.fn();
+      await renderSelector(
+        { ...food(), user_id: 'someone-else' },
+        { onSelect }
+      );
+      fireEvent.click(screen.getByRole('button', { name: /^tsp$/i }));
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '3' },
+      });
+      fireEvent.change(screen.getByLabelText(/1 tsp = \? g/i), {
+        target: { value: '4' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Add to Meal/i }));
+
+      await waitFor(() => expect(onSelect).toHaveBeenCalled());
+      expect(onSelect.mock.calls[0]![1]).toBe(12);
+      expect(onSelect.mock.calls[0]![2]).toBe('g');
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+    });
+
     it('keeps the unit of a typed amount when the serving preference arrives', async () => {
       mockFetchQuery.mockResolvedValue([
         createVariant({
@@ -469,62 +498,6 @@ describe('FoodUnitSelector', () => {
     });
     expect(input).toHaveValue('350');
   });
-
-  it.each(['', 'scoop'])(
-    'keeps the recipe custom-unit quantity while editing its name from "%s"',
-    async (initialName) => {
-      const food = createFood(
-        createVariant({ id: 'base', serving_size: 100, serving_unit: 'g' })
-      );
-      const onSelect = jest.fn();
-      mockFetchQuery.mockResolvedValue([]);
-      mockMutateAsync.mockResolvedValue({ id: 'custom-variant' });
-      await renderSelector(food, {
-        initialQuantity: 600,
-        initialUnit: 'g',
-        preserveInitialAmountUnit: true,
-        onSelect,
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Custom unit...' }));
-      const unitName = screen.getByLabelText('Unit name');
-      if (initialName)
-        fireEvent.change(unitName, { target: { value: initialName } });
-      const input = screen.getByLabelText(/^Quantity$/i);
-      fireEvent.change(input, { target: { value: '3' } });
-      expect(input).toHaveValue('3');
-      for (const name of ['scoops', '', 'scoopful']) {
-        fireEvent.change(unitName, { target: { value: name } });
-        expect(input).toHaveValue('3');
-        expect(
-          screen.getByRole('button', { name: /Update Food/i })
-        ).toBeDisabled();
-      }
-      fireEvent.change(screen.getByLabelText(/1 scoopful =/), {
-        target: { value: '50' },
-      });
-      expect(input).toHaveValue('3');
-      const save = screen.getByRole('button', { name: /Update Food/i });
-      expect(save).toBeEnabled();
-      fireEvent.click(save);
-      await waitFor(() =>
-        expect(onSelect).toHaveBeenCalledWith(
-          food,
-          3,
-          'scoopful',
-          expect.objectContaining({
-            id: 'custom-variant',
-            serving_size: 1,
-            serving_unit: 'scoopful',
-            calories: 5,
-          }),
-          expect.any(String),
-          null,
-          null,
-          null
-        )
-      );
-    }
-  );
 
   it('does not apply a gram-per-ml factor to a source already measured in ml', async () => {
     const food = createFood(

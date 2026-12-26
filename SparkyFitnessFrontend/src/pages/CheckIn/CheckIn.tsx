@@ -58,6 +58,8 @@ const CheckIn = () => {
     customNotes,
     customValues,
     customPlaceholders,
+    derivedIndices,
+    hasRecordedBodyFat,
     handleCalculateBodyFat,
     handleDeleteMeasurementClick,
     handleSubmit,
@@ -172,6 +174,7 @@ const CheckIn = () => {
       id: 'symptoms',
       label: t('checkIn.tabs.symptoms', 'Symptoms'),
       icon: HeartPulse,
+      feature: 'symptoms',
     },
   ];
 
@@ -274,6 +277,9 @@ const CheckIn = () => {
           className="focus-visible:outline-none space-y-6"
         >
           <CheckInForm
+            derivedIndices={derivedIndices}
+            hasRecordedBodyFat={hasRecordedBodyFat}
+            activeUserId={currentUserId}
             bodyFatPercentage={bodyFatPercentage}
             boneMassKg={boneMassKg}
             bodyWaterPercentage={bodyWaterPercentage}
@@ -366,16 +372,18 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="symptoms" className="focus-visible:outline-none">
-          <SymptomsPanel
-            selectedDate={selectedDate}
-            onDateChange={(dateString) => {
-              setSelectedDate(dateString);
-              setSearchParams((prev) => {
-                prev.set('date', dateString);
-                return prev;
-              });
-            }}
-          />
+          <FeatureRoute feature="symptoms">
+            <SymptomsPanel
+              selectedDate={selectedDate}
+              onDateChange={(dateString) => {
+                setSelectedDate(dateString);
+                setSearchParams((prev) => {
+                  prev.set('date', dateString);
+                  return prev;
+                });
+              }}
+            />
+          </FeatureRoute>
         </TabsContent>
       </Tabs>
 

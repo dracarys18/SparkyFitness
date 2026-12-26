@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   AI_REQUEST_TIMEOUT_MAX_SECONDS,
   AI_REQUEST_TIMEOUT_MIN_SECONDS,
+  requiresCustomUrl,
 } from '@workspace/shared';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -111,10 +112,7 @@ export const ServiceForm = ({
     }
   };
 
-  const requiresCustomUrl =
-    formData.service_type === 'custom' ||
-    formData.service_type === 'ollama' ||
-    formData.service_type === 'openai_compatible';
+  const needsCustomUrl = requiresCustomUrl(formData.service_type);
 
   return (
     <form
@@ -252,7 +250,7 @@ export const ServiceForm = ({
         </p>
       </div>
 
-      {requiresCustomUrl && (
+      {needsCustomUrl && (
         <div>
           <Label htmlFor="custom_url">
             {t(`${translationPrefix}.customUrl`)}
@@ -275,7 +273,7 @@ export const ServiceForm = ({
           block is the dominant per-turn token cost — offer the leaner 'core'
           profile for all of them. The server only honors 'core' for these
           types (see chatService.prepareChatContext). */}
-      {requiresCustomUrl && (
+      {needsCustomUrl && (
         <>
           <div>
             <Label htmlFor="chat_tool_profile">
@@ -581,7 +579,7 @@ export const ServiceForm = ({
               loading ||
               testing ||
               (modelOptions.length === 0 && !selectedModel) ||
-              (requiresCustomUrl && !formData.custom_url?.trim())
+              (needsCustomUrl && !formData.custom_url?.trim())
             }
           >
             {testing ? (
