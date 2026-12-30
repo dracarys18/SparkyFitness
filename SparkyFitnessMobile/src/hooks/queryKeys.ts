@@ -315,6 +315,12 @@ export const exerciseHistoryQueryKey = ['exerciseHistory'] as const;
 export const exerciseHistoryForExerciseQueryKey = (exerciseId: string) =>
   [...exerciseHistoryQueryKey, exerciseId] as const;
 
+/** The newest logged workout for the watch's Last Workout complication. */
+export const exerciseHistoryLastWorkoutQueryKey = [
+  ...exerciseHistoryQueryKey,
+  'lastWorkout',
+] as const;
+
 export const exerciseHistoryResetQueryKey = ['exerciseHistoryReset'] as const;
 
 export const exerciseStatsQueryKeyRoot = ['exerciseStats'] as const;

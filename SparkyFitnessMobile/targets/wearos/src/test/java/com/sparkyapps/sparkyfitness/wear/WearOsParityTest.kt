@@ -814,6 +814,76 @@ class WearOsParityTest {
     }
 
     @Test
+    fun `last workout context parsing and complication spec`() {
+        val rawCtx = JSONObject().apply {
+            put("today", "2026-12-27")
+            put("lastWorkoutKnown", true)
+            put("lastWorkout", JSONObject().apply {
+                put("name", "Walking")
+                put("day", "2026-12-27")
+                put("time", "10:40")
+                put("durationMinutes", 42)
+                put("calories", 310)
+                put("distanceKm", 0.69)
+                put("avgHeartRate", 89)
+            })
+        }
+        val ctx = ContextPayloadMapper.parseContext(rawCtx, WatchContext.empty)
+        val lastWorkout = ctx.lastWorkout
+        assertNotNull(lastWorkout)
+        assertEquals("Walking", lastWorkout!!.name)
+        assertEquals("2026-12-27", lastWorkout.day)
+        assertEquals("10:40", lastWorkout.time)
+        assertEquals(42, lastWorkout.durationMinutes)
+        assertEquals(310, lastWorkout.calories)
+        assertEquals(0.69, lastWorkout.distanceKm ?: 0.0, 0.001)
+        assertEquals(89, lastWorkout.avgHeartRate)
+
+        // Omitted keys carry the previous workout forward; an explicit known
+        // empty history clears it.
+        val carried = ContextPayloadMapper.parseContext(
+            JSONObject().put("today", "2026-12-28"),
+            ctx
+        )
+        assertEquals("Walking", carried.lastWorkout?.name)
+        val persisted = JSONObject(
+            ContextPayloadMapper.persistableContextJson("{\"today\":\"2026-12-28\"}", ctx)
+        )
+        assertEquals("Walking", persisted.optJSONObject("lastWorkout")?.optString("name"))
+        val cleared = ContextPayloadMapper.parseContext(
+            JSONObject().apply {
+                put("today", "2026-12-28")
+                put("lastWorkoutKnown", true)
+            },
+            ctx
+        )
+        assertNull(cleared.lastWorkout)
+
+        val spec = ComplicationModels.buildLastWorkoutSpec(
+            lastWorkout,
+            EnergyDisplay.KCAL,
+            dateLabel = { "27 Dec" }
+        )
+        assertEquals("42m", spec.shortText)
+        assertEquals("Walking", spec.shortTitle)
+        assertEquals("Walking", spec.longTitle)
+        assertEquals(
+            "27 Dec · 10:40 · 42m · 310 kcal · 0.69 km · 89 bpm",
+            spec.longText
+        )
+        val milesSpec = ComplicationModels.buildLastWorkoutSpec(
+            lastWorkout,
+            EnergyDisplay.KCAL,
+            usesMiles = true,
+            dateLabel = { "27 Dec" }
+        )
+        assertTrue(milesSpec.longText.contains("0.43 mi"))
+        val none = ComplicationModels.buildLastWorkoutSpec(null, EnergyDisplay.KCAL)
+        assertEquals("—", none.shortText)
+        assertEquals("No workout yet", none.longText)
+    }
+
+    @Test
     fun `complication models build calories remaining, sleep, meds, exercise live-or-scheduled, and weight specs`() {
         val today = CheckInDate.today()
         val nutrition = NutritionSnapshot(

@@ -471,6 +471,61 @@ object ComplicationModels {
   }
 
   /**
+   * Builds the display specification for [LastWorkoutComplicationService].
+   */
+  fun buildLastWorkoutSpec(
+    lastWorkout: LastWorkoutSnapshot?,
+    energy: EnergyDisplay = EnergyDisplay.KCAL,
+    usesMiles: Boolean = false,
+    noWorkoutText: String = "No workout yet",
+    dateLabel: (String) -> String = { CheckInDate.shortDateLabel(it) }
+  ): ComplicationDisplaySpec {
+    if (lastWorkout == null) {
+      return ComplicationDisplaySpec(
+        shortText = "—",
+        shortTitle = null,
+        longText = noWorkoutText,
+        longTitle = null,
+        progressValue = 0f,
+        goalValue = 1f,
+        hasGoalTarget = false,
+        contentDescription = noWorkoutText
+      )
+    }
+    val duration = lastWorkout.durationMinutes.coerceAtLeast(0)
+    val durationText = if (duration >= 60) {
+      "${duration / 60}h ${duration % 60}m"
+    } else {
+      "${duration}m"
+    }
+    val details = mutableListOf<String>()
+    details.add(dateLabel(lastWorkout.day))
+    lastWorkout.time?.takeIf { it.isNotBlank() }?.let { details.add(it) }
+    details.add(durationText)
+    if (lastWorkout.calories > 0) {
+      details.add("${energy.whole(lastWorkout.calories.toDouble())} ${energy.unit}")
+    }
+    lastWorkout.distanceKm?.takeIf { it > 0.0 }?.let {
+      val shown = if (usesMiles) it / 1.609344 else it
+      val unit = if (usesMiles) "mi" else "km"
+      details.add("${String.format(Locale.getDefault(), "%.2f", shown)} $unit")
+    }
+    lastWorkout.avgHeartRate?.takeIf { it > 0 }?.let { details.add("$it bpm") }
+    val longText = details.joinToString(" · ")
+    val title = lastWorkout.name.trim().take(24)
+    return ComplicationDisplaySpec(
+      shortText = durationText,
+      shortTitle = lastWorkout.name.trim().take(16),
+      longText = longText,
+      longTitle = title,
+      progressValue = duration.toFloat(),
+      goalValue = max(1, max(60, duration)).toFloat(),
+      hasGoalTarget = false,
+      contentDescription = "$title · $longText"
+    )
+  }
+
+  /**
    * Builds the display specification for [WeightComplicationService].
    */
   fun buildWeightSpec(
@@ -584,6 +639,7 @@ object ComplicationUpdater {
       SleepComplicationService::class.java,
       MedicationsComplicationService::class.java,
       ExerciseComplicationService::class.java,
+      LastWorkoutComplicationService::class.java,
       WeightComplicationService::class.java,
       CustomComplicationService::class.java,
       CustomGaugeComplicationService::class.java
@@ -1504,6 +1560,53 @@ class ExerciseComplicationService : SuspendingComplicationDataSourceService() {
       liveShortLabel = getString(R.string.workout_new_live_title),
       todayWorkoutFormat = { getString(R.string.complication_exercise_today_workout, it) },
       startPrompt = getString(R.string.complication_exercise_start_prompt)
+    )
+    val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.WORKOUT)
+    return ComplicationUpdater.buildComplicationFromSpec(
+      this,
+      request.complicationType,
+      R.drawable.ic_tile_exercise,
+      spec,
+      tap
+    )
+  }
+}
+
+class LastWorkoutComplicationService : SuspendingComplicationDataSourceService() {
+  override fun getPreviewData(type: ComplicationType): ComplicationData? {
+    val previewWorkout = LastWorkoutSnapshot(
+      name = "Walking",
+      day = CheckInDate.today(),
+      time = "10:40",
+      durationMinutes = 42,
+      calories = 310,
+      distanceKm = 3.21,
+      avgHeartRate = 128
+    )
+    val spec = ComplicationModels.buildLastWorkoutSpec(
+      lastWorkout = previewWorkout,
+      noWorkoutText = getString(R.string.complication_last_workout_none)
+    )
+    return ComplicationUpdater.buildComplicationFromSpec(
+      this,
+      type,
+      R.drawable.ic_tile_exercise,
+      spec,
+      tap = null
+    )
+  }
+
+  override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
+    val session = WearSessionManager.getInstance(applicationContext)
+    val store = session.checkInStore
+    store.pruneStaleDayData()
+    session.refreshLiveFromServerIfStale()
+    val energy = EnergyDisplay.of(store.watchContext.value)
+    val spec = ComplicationModels.buildLastWorkoutSpec(
+      lastWorkout = store.watchContext.value.lastWorkout,
+      energy = energy,
+      usesMiles = store.watchContext.value.distanceUnit == "mi",
+      noWorkoutText = getString(R.string.complication_last_workout_none)
     )
     val tap = ComplicationUpdater.tapPendingIntent(applicationContext, WatchPage.WORKOUT)
     return ComplicationUpdater.buildComplicationFromSpec(

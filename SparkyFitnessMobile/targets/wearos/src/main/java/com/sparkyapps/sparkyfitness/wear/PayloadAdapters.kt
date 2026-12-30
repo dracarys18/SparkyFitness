@@ -53,6 +53,24 @@ object ContextPayloadMapper {
       obj.put("bodyFatHistory", bfArr)
       changed = true
     }
+    // A push sent while the phone is still loading its last workout omits the
+    // keys; carry the watch's copy forward so a restart keeps it too.
+    if (!obj.optBoolean("lastWorkoutKnown", false)) {
+      val lw = ctx.lastWorkout
+      if (!obj.has("lastWorkout") && lw != null) {
+        val lwObj = JSONObject()
+          .put("name", lw.name)
+          .put("day", lw.day)
+          .put("durationMinutes", lw.durationMinutes)
+          .put("calories", lw.calories)
+        lw.time?.let { lwObj.put("time", it) }
+        lw.distanceKm?.let { lwObj.put("distanceKm", it) }
+        lw.avgHeartRate?.let { lwObj.put("avgHeartRate", it) }
+        obj.put("lastWorkout", lwObj)
+        obj.put("lastWorkoutKnown", true)
+        changed = true
+      }
+    }
     return if (changed) obj.toString() else rawJson
   }
 
@@ -120,6 +138,11 @@ object ContextPayloadMapper {
       stepGoal = obj.optIntOrNull("stepGoal") ?: previous.stepGoal,
       sleep = parseSleep(obj.optJSONObject("sleep")),
       exerciseSummary = parseExerciseSummary(obj.optJSONObject("exerciseSummary")),
+      lastWorkout = if (obj.optBoolean("lastWorkoutKnown", false)) {
+        parseLastWorkout(obj.optJSONObject("lastWorkout"))
+      } else {
+        previous.lastWorkout
+      },
       runVoiceCues = obj.optBooleanOrNull("runVoiceCues") ?: previous.runVoiceCues,
       runAutoPause = obj.optBooleanOrNull("runAutoPause") ?: previous.runAutoPause,
       runCheckInMinutes = obj.optIntOrNull("runCheckInMinutes") ?: previous.runCheckInMinutes,
@@ -390,6 +413,21 @@ object ContextPayloadMapper {
       caloriesGoal = caloriesGoal,
       sessionCount = sessionCount,
       sessions = sessions
+    )
+  }
+
+  private fun parseLastWorkout(obj: JSONObject?): LastWorkoutSnapshot? {
+    if (obj == null) return null
+    val name = obj.optStringOrNull("name")?.takeIf { it.isNotBlank() } ?: return null
+    val day = obj.optStringOrNull("day")?.takeIf { it.isNotBlank() } ?: return null
+    return LastWorkoutSnapshot(
+      name = name,
+      day = day,
+      time = obj.optStringOrNull("time")?.takeIf { it.isNotBlank() },
+      durationMinutes = obj.optIntOrNull("durationMinutes") ?: 0,
+      calories = obj.optIntOrNull("calories") ?: 0,
+      distanceKm = obj.optDoubleOrNull("distanceKm")?.takeIf { it > 0.0 },
+      avgHeartRate = obj.optIntOrNull("avgHeartRate")?.takeIf { it > 0 }
     )
   }
 

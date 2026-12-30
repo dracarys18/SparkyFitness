@@ -100,7 +100,7 @@ The watch keeps its own copy of the list and remembers the picker. If a change d
 
 ### Wear OS
 
-Wear OS offers built-in complications for Calories, Calories Left, Protein, Carbs, Fat, Water, Fasting, Steps, Sleep, Medications, Exercise and Weight, plus **Sparky Custom** (for any custom complication — values, text, or multi-value rings) and **Sparky Custom Gauge** (for goal-backed custom complications with a watch-face progress arc). Selecting either one on a watch face opens the picker on the watch to choose which saved complication that slot displays.
+Wear OS offers built-in complications for Calories, Calories Left, Protein, Carbs, Fat, Water, Fasting, Steps, Sleep, Medications, Exercise, Last Workout and Weight, plus **Sparky Custom** (for any custom complication — values, text, or multi-value rings) and **Sparky Custom Gauge** (for goal-backed custom complications with a watch-face progress arc). Selecting either one on a watch face opens the picker on the watch to choose which saved complication that slot displays. **Sparky Last Workout** shows the newest logged workout (name, day, duration, calories, distance and average heart rate when present); tap it to open the Workout page.
 
 ## Troubleshooting
 

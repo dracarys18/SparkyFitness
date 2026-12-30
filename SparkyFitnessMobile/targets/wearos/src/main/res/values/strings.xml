@@ -12,6 +12,7 @@
     <string name="complication_sleep_label">Sparky Sleep</string>
     <string name="complication_medications_label">Sparky Medications</string>
     <string name="complication_exercise_label">Sparky Exercise</string>
+    <string name="complication_last_workout_label">Sparky Last Workout</string>
     <string name="complication_weight_label">Sparky Weight</string>
     <string name="complication_custom_label">Sparky Custom</string>
     <string name="complication_custom_gauge_label">Sparky Custom Gauge</string>
@@ -79,6 +80,7 @@
     <string name="complication_sleep_in_bed_short">In bed</string>
     <string name="complication_exercise_today_workout">Today: %1$s</string>
     <string name="complication_exercise_start_prompt">Start workout</string>
+    <string name="complication_last_workout_none">No workout yet</string>
 
     <!-- Common Actions & Labels -->
     <string name="common_yes">Yes</string>

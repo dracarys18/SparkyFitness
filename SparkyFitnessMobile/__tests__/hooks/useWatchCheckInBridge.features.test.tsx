@@ -4,12 +4,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchContextPayload,
 } from '../../modules/watch-connectivity';
-import { todayInZone, type FeatureChoicesResponse } from '@workspace/shared';
+import {
+  todayInZone,
+  type ExerciseSessionResponse,
+  type FeatureChoicesResponse,
+} from '@workspace/shared';
 import { useWatchCheckInBridge } from '../../src/hooks/useWatchCheckInBridge';
 import { queryClient } from '../../src/hooks/queryClient';
 import { useDailySummary } from '../../src/hooks/useDailySummary';
 import { useCurrentFast } from '../../src/hooks/useFasting';
 import { fetchFeatureChoices } from '../../src/services/api/featureChoicesApi';
+import { fetchExerciseHistory } from '../../src/services/api/exerciseApi';
 import {
   listEntries,
   listMedications,
@@ -81,6 +86,14 @@ jest.mock('../../modules/watch-connectivity', () => ({
 jest.mock('../../src/services/api/featureChoicesApi', () => ({
   fetchFeatureChoices: jest.fn(),
   updateFeatureChoices: jest.fn(),
+}));
+jest.mock('../../src/services/api/exerciseApi', () => ({
+  fetchExerciseHistory: jest.fn(() =>
+    Promise.resolve({
+      sessions: [],
+      pagination: { page: 1, pageSize: 1, totalCount: 0, hasMore: false },
+    })
+  ),
 }));
 jest.mock('../../src/services/api/medicationsApi', () => ({
   listMedications: jest.fn(() => Promise.resolve([])),
@@ -186,6 +199,7 @@ const watch = WatchConnectivity as unknown as {
   sendAck: jest.Mock<Promise<void>, [string, boolean]>;
 };
 const mockFetchChoices = jest.mocked(fetchFeatureChoices);
+const mockFetchExerciseHistory = jest.mocked(fetchExerciseHistory);
 const mockUseDailySummary = jest.mocked(useDailySummary);
 const mockUseCurrentFast = jest.mocked(useCurrentFast);
 const mockLogDrinkOrQueue = jest.mocked(logDrinkOrQueue);
@@ -322,6 +336,43 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
     await waitFor(() => expect(lastContext().medications).toEqual([]));
     expect(lastContext().offFeatures).toEqual([]);
     expect(lastContext().hiddenPages).toEqual(['trend']);
+  });
+
+  it('sends the newest real workout for the Last Workout complication', async () => {
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+    mockFetchExerciseHistory.mockResolvedValueOnce({
+      sessions: [
+        {
+          type: 'individual',
+          id: 'entry-1',
+          name: 'Morning Walk',
+          entry_date: '2026-12-27',
+          entry_time: '10:40:00',
+          duration_minutes: 42,
+          calories_burned: 310,
+          exercise_snapshot: { name: 'Morning Walk' },
+        } as unknown as ExerciseSessionResponse,
+      ],
+      pagination: { page: 1, pageSize: 20, totalCount: 1, hasMore: false },
+    });
+    renderBridge();
+
+    await waitFor(() => expect(lastContext().lastWorkoutKnown).toBe(true));
+    expect(lastContext().lastWorkout).toEqual({
+      name: 'Morning Walk',
+      day: '2026-12-27',
+      time: '10:40',
+      durationMinutes: 42,
+      calories: 310,
+    });
+  });
+
+  it('clears the watch last workout when history has none', async () => {
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+    renderBridge();
+
+    await waitFor(() => expect(lastContext().lastWorkoutKnown).toBe(true));
+    expect(lastContext().lastWorkout).toBeUndefined();
   });
 
   it('stops sending the doses when it is turned off', async () => {

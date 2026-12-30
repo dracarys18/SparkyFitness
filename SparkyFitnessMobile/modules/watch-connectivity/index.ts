@@ -180,6 +180,19 @@ export interface WatchExerciseSummaryPayload {
   sessions: WatchExerciseSessionPayload[];
 }
 
+/** The most recent logged workout relayed to the watch's Last Workout complication. */
+export interface WatchLastWorkoutPayload {
+  name: string;
+  /** Local calendar day the workout was logged (`yyyy-MM-dd`). */
+  day: string;
+  /** Local start time (`HH:mm`), when the session has one. */
+  time?: string | null;
+  durationMinutes: number;
+  calories: number;
+  distanceKm?: number | null;
+  avgHeartRate?: number | null;
+}
+
 /** Seed values, history and acknowledgements pushed to the watch. */
 export interface WatchContextPayload {
   /**
@@ -505,6 +518,13 @@ export interface WatchContextPayload {
   sleep?: WatchSleepSnapshotPayload | null;
   /** Today's exercise summary for the watch's Exercise tile. */
   exerciseSummary?: WatchExerciseSummaryPayload | null;
+  /**
+   * The newest logged workout. Sent with `lastWorkoutKnown: true` whenever the
+   * phone knows the answer (an empty history clears it on the watch); both keys
+   * are left out while the answer is unknown so the watch keeps its last copy.
+   */
+  lastWorkout?: WatchLastWorkoutPayload | null;
+  lastWorkoutKnown?: boolean;
 }
 
 /** One target set the watch shows for a planned exercise. */

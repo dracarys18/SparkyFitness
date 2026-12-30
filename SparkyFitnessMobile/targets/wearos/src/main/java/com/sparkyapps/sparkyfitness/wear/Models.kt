@@ -76,6 +76,17 @@ object CheckInDate {
     }
   }
 
+  /** Compact day label for a complication: `27 Dec`. */
+  fun shortDateLabel(day: String): String {
+    return try {
+      val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+      val date = parser.parse(day) ?: return day
+      SimpleDateFormat("d MMM", Locale.getDefault()).format(date)
+    } catch (_: Throwable) {
+      day
+    }
+  }
+
   fun daysBetween(fromDay: String?, toDay: String = today()): Int {
     if (fromDay.isNullOrBlank()) return 1
     return try {
@@ -287,6 +298,19 @@ data class ExerciseSummarySnapshot(
   val isToday: Boolean get() = day == CheckInDate.today()
 }
 
+/** The most recent logged workout, relayed for the Last Workout complication. */
+data class LastWorkoutSnapshot(
+  val name: String,
+  /** Local calendar day the workout was logged (`yyyy-MM-dd`). */
+  val day: String,
+  /** Local start time (`HH:mm`), when the session has one. */
+  val time: String? = null,
+  val durationMinutes: Int = 0,
+  val calories: Int = 0,
+  val distanceKm: Double? = null,
+  val avgHeartRate: Int? = null
+)
+
 data class StartableWorkout(
   val presetId: String,
   val name: String
@@ -410,6 +434,7 @@ data class WatchContext(
   val stepGoal: Int? = null,
   val sleep: SleepSnapshot? = null,
   val exerciseSummary: ExerciseSummarySnapshot? = null,
+  val lastWorkout: LastWorkoutSnapshot? = null,
   val runVoiceCues: Boolean? = null,
   val runAutoPause: Boolean? = null,
   val runCheckInMinutes: Int? = null,

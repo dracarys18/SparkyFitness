@@ -16,6 +16,7 @@ import WatchConnectivity, {
   type WatchContainerPayload,
   type WatchExerciseSummaryPayload,
   type WatchHistoryPoint,
+  type WatchLastWorkoutPayload,
   type WatchSleepSnapshotPayload,
   type WatchWaterIntakePayload,
   type WatchWaterDeletePayload,
@@ -61,6 +62,7 @@ import {
   measurementsRangeQueryKey,
   dailySummaryQueryKey,
   dailySummaryRootQueryKey,
+  exerciseHistoryLastWorkoutQueryKey,
   waterContainersQueryKey,
   waterIntakeLogQueryKey,
   waterIntakeLogRootQueryKey,
@@ -101,6 +103,13 @@ import { useCustomNutrients } from './useCustomNutrients';
 import { useSleepDay } from './useSleepDay';
 import { formatClockTime, resolveSleepZone } from '../utils/sleepDay';
 import { getSessionCalories, getWorkoutSummary } from '../utils/workoutSession';
+import {
+  pickWatchLastWorkoutSession,
+  toWatchLastWorkout,
+  WATCH_LAST_WORKOUT_MAX_PAGES,
+  WATCH_LAST_WORKOUT_PAGE_SIZE,
+} from '../utils/watchLastWorkout';
+import { fetchExerciseHistory } from '../services/api/exerciseApi';
 import { useTranslation } from 'react-i18next';
 import type { CheckInMeasurement } from '../types/measurements';
 import type { WorkoutPreset } from '../types/workoutPresets';
@@ -805,6 +814,36 @@ export function useWatchCheckInBridge(
       enabled: outboundActive,
     });
   const dailySummaryRenderedUpdatedAt = dailySummaryHookUpdatedAt ?? 0;
+
+  // The newest logged workout, regardless of day, for the watch's Last Workout
+  // complication. Shares the exercise-history prefix, so the diary's exercise
+  // invalidations refresh it too. While it has no answer the payload omits it
+  // rather than clearing the workout the watch already holds.
+  const { data: lastWorkoutSession } = useQuery({
+    queryKey: exerciseHistoryLastWorkoutQueryKey,
+    queryFn: async () => {
+      for (let page = 1; page <= WATCH_LAST_WORKOUT_MAX_PAGES; page += 1) {
+        const history = await fetchExerciseHistory(
+          page,
+          WATCH_LAST_WORKOUT_PAGE_SIZE
+        );
+        const workout = pickWatchLastWorkoutSession(history.sessions);
+        if (workout) return workout;
+        if (!history.pagination.hasMore) break;
+      }
+      return null;
+    },
+    staleTime: 1000 * 60 * 5,
+    enabled: outboundActive,
+  });
+  const watchLastWorkout = useMemo<
+    WatchLastWorkoutPayload | null | undefined
+  >(() => {
+    if (lastWorkoutSession === undefined) return undefined;
+    return lastWorkoutSession
+      ? toWatchLastWorkout(lastWorkoutSession, t)
+      : null;
+  }, [lastWorkoutSession, t]);
 
   // What the diary's plan banner offers today, so the watch's workout page can
   // put it first. Same query and completion rule as that banner.
@@ -1547,6 +1586,12 @@ export function useWatchCheckInBridge(
         setInputStyle:
           Platform.OS === 'android' ? wearSetInputStyle : watchSetInputStyle,
         holdAtZero: focusHoldAtZero,
+        ...(watchLastWorkout !== undefined
+          ? {
+              lastWorkoutKnown: true,
+              ...(watchLastWorkout ? { lastWorkout: watchLastWorkout } : {}),
+            }
+          : {}),
         ...figures,
       };
 
@@ -1636,6 +1681,7 @@ export function useWatchCheckInBridge(
     focusHoldAtZero,
     summaryDate,
     figuresForSummaryDate,
+    watchLastWorkout,
     watchContainers,
     watchFast,
     fastingOff,
