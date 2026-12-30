@@ -28,6 +28,7 @@ import {
   getOpenAiCompatibleBaseUrl,
   getPerplexityPreset,
   OPENCODE_GO_USER_AGENT,
+  OPENROUTER_APP_HEADERS,
 } from '../ai/config.js';
 import {
   dispatchAiRequest,
@@ -1900,6 +1901,9 @@ function createChatModelInstance(
           'User-Agent': OPENCODE_GO_USER_AGENT,
         },
       }),
+      ...(aiService.service_type === 'openrouter' && {
+        headers: OPENROUTER_APP_HEADERS,
+      }),
     };
     if (aiService.service_type === 'perplexity') {
       const baseFetch = requiresUserSuppliedAiUrl(aiService.service_type)
@@ -2519,7 +2523,7 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'coaching',
     keywords:
-      /\b(advice|advise|tips?|motivat\w*|recommend\w*|suggest\w*|coach(?:ing)?|plan|recalibrat\w*|maintenance calories|tdee)\b/i,
+      /\b(advice|advise|tips?|motivat\w*|recommend\w*|suggest\w*|coach(?:ing)?|plan|recalibrat\w*|maintenance calories|tdee|xp|achievements?|badges?|leaderboard|my\s+level)\b/i,
   },
   {
     category: 'vision',

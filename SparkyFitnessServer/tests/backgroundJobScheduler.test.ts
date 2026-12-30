@@ -12,6 +12,13 @@ const mocks = vi.hoisted(() => ({
   log: vi.fn(),
 }));
 
+vi.mock('../services/awardEventService.js', () => ({
+  refreshAwardEvents: vi.fn(),
+}));
+vi.mock('../services/achievementService.js', () => ({
+  processXpQueue: vi.fn(),
+  queueRecentDays: vi.fn(),
+}));
 vi.mock('node-cron', () => ({ default: { schedule: mocks.schedule } }));
 vi.mock('../config/logging.js', () => ({ log: mocks.log }));
 vi.mock('../auth.js', () => ({ cleanupSessions: mocks.cleanupSessions }));
@@ -96,6 +103,11 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '40 3 * * *',
+      expect.any(Function),
+      expect.objectContaining({ name: 'social-photo-sweep' })
+    );
     // Challenges: score queue every minute, nightly catch-up, hourly finalise.
     expect(mocks.schedule).toHaveBeenCalledWith(
       '* * * * *',
@@ -115,6 +127,23 @@ describe('scheduleBackgroundJobs', () => {
       '15 * * * *',
       expect.any(Function),
       expect.objectContaining({ name: 'challenge-finalize', distributed: true })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '* * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'achievement-score-queue',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '50 2 * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'achievement-catch-up',
+        distributed: true,
+      })
     );
     expect(mocks.schedule).toHaveBeenCalledWith(
       '* * * * *',
@@ -147,7 +176,16 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(12);
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '*/5 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'recovery-v4-morning',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledTimes(16);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

@@ -28,10 +28,13 @@ const TRACKING_FEATURES = [
   'bloodPressure',
   'oralCare',
   'routines',
+  'injuries',
   'symptoms',
   'fasting',
   'recipeBook',
   'mindfulness',
+  'social',
+  'achievements',
 ] as const satisfies readonly ChoiceFeatureKey[];
 type TrackingFeature = (typeof TRACKING_FEATURES)[number];
 type TrackingDraft = Partial<Record<TrackingFeature, boolean>>;
@@ -50,6 +53,8 @@ function trackingHint(t: TFunction, feature: TrackingFeature): string {
         'onboarding.tracking.immunizations',
         'Vaccines and when the next one is due'
       );
+    case 'injuries':
+      return t('onboarding.tracking.injuries', 'Injuries and how they feel');
     case 'bloodPressure':
       return t('onboarding.tracking.bloodPressure', 'Readings and their trend');
     case 'oralCare':
@@ -70,6 +75,16 @@ function trackingHint(t: TFunction, feature: TrackingFeature): string {
       return t('onboarding.tracking.recipeBook', 'Recipes and cooking steps');
     case 'mindfulness':
       return t('onboarding.tracking.mindfulness', 'Breathing and meditation');
+    case 'social':
+      return t(
+        'onboarding.tracking.social',
+        'Share meals and workouts with people on this server'
+      );
+    case 'achievements':
+      return t(
+        'onboarding.tracking.achievements',
+        'XP, levels and badges for what you log'
+      );
   }
 }
 

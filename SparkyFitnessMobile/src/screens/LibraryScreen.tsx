@@ -25,6 +25,8 @@ import {
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useAchievementsStatus } from '../hooks/useAchievements';
+import { useSocialStatus } from '../hooks/useSocial';
 import Button from '../components/ui/Button';
 import CreateTile from '../components/CreateTile';
 import FoodLibraryRow from '../components/FoodLibraryRow';
@@ -77,6 +79,10 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const { status: storedProgram, enabled: programEnabled } = useRunProgram();
   const activeProgram = programEnabled ? storedProgram : null;
   const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const social = useSocialStatus();
+  const refetchSocial = social.refetch;
+  const achievements = useAchievementsStatus();
+  const refetchAchievements = achievements.refetch;
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
   const onTabBarScroll = useHideTabBarOnScroll();
@@ -172,6 +178,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         refetchExercisesCount(),
         refetchPresetsCount(),
         refetchRecentExercises(),
+        refetchSocial(),
+        refetchAchievements(),
         ...(medicationsOn ? [refetchMedications()] : []),
       ]);
     } finally {
@@ -186,6 +194,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     refetchExercisesCount,
     refetchPresetsCount,
     refetchRecentExercises,
+    refetchSocial,
+    refetchAchievements,
     medicationsOn,
     refetchMedications,
   ]);
@@ -588,6 +598,14 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             }),
             onPress: () => navigation.navigate('LabResults'),
           },
+          isFeatureOn('injuries') && {
+            key: 'injuries',
+            title: t('injuries.title', { defaultValue: 'Injuries' }),
+            subtitle: t('screens.library.injuriesSubtitle', {
+              defaultValue: 'Pain ratings beside your running and lifting',
+            }),
+            onPress: () => navigation.navigate('Injuries'),
+          },
           isFeatureOn('immunizations') && {
             key: 'immunizations',
             title: t('screens.library.immunizations', {
@@ -623,6 +641,32 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             }),
             onPress: () => navigation.navigate('PersonalRecords'),
           },
+          ...(achievements.isAvailable
+            ? [
+                {
+                  key: 'achievements',
+                  title: t('achievements.title', {
+                    defaultValue: 'Achievements',
+                  }),
+                  subtitle: t('screens.library.achievementsSubtitle', {
+                    defaultValue: 'Your level, badges, quests and events',
+                  }),
+                  onPress: () => navigation.navigate('Achievements'),
+                },
+              ]
+            : []),
+          ...(social.isAvailable
+            ? [
+                {
+                  key: 'social',
+                  title: t('social.title', { defaultValue: 'Social' }),
+                  subtitle: t('screens.library.socialSubtitle', {
+                    defaultValue: 'Share workouts and meals, and follow others',
+                  }),
+                  onPress: () => navigation.navigate('Social'),
+                },
+              ]
+            : []),
           {
             key: 'challenges',
             title: t('screens.library.challenges', {
